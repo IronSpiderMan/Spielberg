@@ -5,10 +5,11 @@ import { imageUrl, post, type Media } from "../core";
 import { AudioWaveform, useAudioWaveform } from "./AudioWaveform";
 import { TrimTimeField } from "./TrimTimeField";
 import { VideoTrimTimeline } from "./VideoTrimTimeline";
+import { PreviewPlayback } from "./PreviewPlayback";
 import "./video-preview.css";
 import "./audio-preview.css";
 
-type Props = {media: Media | null; projectId?: string; onClose: () => void; allowEdit?: boolean; initialEditing?: boolean};
+type Props = {media: Media | null; projectId?: string; onClose: () => void; allowEdit?: boolean; initialEditing?: boolean; studioPlayback?: boolean; autoPlay?: boolean};
 const MIN = 0.05;
 const time = (value: number) => {
   const ticks = Math.round(Math.max(0, Number.isFinite(value) ? value : 0)*100);
@@ -25,7 +26,7 @@ export function AudioPreviewModal(props: Props) {
   </Modal>;
 }
 
-function AudioPreview({media, projectId, allowEdit = true, initialEditing = false, saving, setSaving}: Props & {media: Media; saving: boolean; setSaving: (value: boolean)=>void}) {
+function AudioPreview({media, projectId, allowEdit = true, initialEditing = false, studioPlayback, autoPlay, saving, setSaving}: Props & {media: Media; saving: boolean; setSaving: (value: boolean)=>void}) {
   const [source, setSource] = useState(media);
   const player = useRef<HTMLAudioElement>(null);
   const [editing, setEditing] = useState(initialEditing);
@@ -33,6 +34,7 @@ function AudioPreview({media, projectId, allowEdit = true, initialEditing = fals
   const [range, setRange] = useState({start: 0, end: 0});
   const rangeRef = useRef(range); rangeRef.current = range;
   const [playing, setPlaying] = useState(false), [failed, setFailed] = useState(false), [dragging, setDragging] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [name, setName] = useState(`${media.name.replace(/\.[^.]+$/, "")} · 裁剪`);
   const [overwrite, setOverwrite] = useState(false), [error, setError] = useState("");
   const [saved, setSaved] = useState<Media | null>(null);
@@ -45,7 +47,7 @@ function AudioPreview({media, projectId, allowEdit = true, initialEditing = fals
   const valid = ready && range.start >= 0 && range.end <= duration && range.end - range.start >= MIN - 1e-8;
   const changed = () => {setSaved(null); setError("");};
   const seek = (value: number) => {
-    if (!player.current || saving || !ready) return;
+    if (!player.current || saving || failed || duration <= 0) return;
     const next = clamp(value, 0, duration); player.current.currentTime = next; setCurrentTime(next);
   };
   const changeRange = (edge: "start" | "end", value: number) => {
@@ -72,7 +74,7 @@ function AudioPreview({media, projectId, allowEdit = true, initialEditing = fals
   useEffect(()=>{const audio = player.current; return ()=>audio?.pause();}, []);
   const toggle = () => {
     const audio = player.current;
-    if (!audio || !valid || saving || dragging) return;
+    if (!audio || (editing ? !valid : failed || duration <= 0) || saving || dragging) return;
     if (!audio.paused) {audio.pause(); return;}
     if (audio.currentTime < range.start || audio.currentTime >= range.end - 0.001) audio.currentTime = range.start;
     void audio.play().catch(()=>setError("无法播放音频，请重新加载后重试"));
@@ -105,10 +107,16 @@ function AudioPreview({media, projectId, allowEdit = true, initialEditing = fals
       <div className="audio-file-copy"><strong title={source.name}>{source.name}</strong><span>{source.path.split(".").pop()?.toUpperCase()} 音频<i/>{duration > 0 ? `总时长 ${time(duration)}` : "正在读取音频…"}</span></div>
       {allowEdit && projectId && <Button icon={editing ? <Music size={15}/> : <Scissors size={15}/>} disabled={!ready || saving} onClick={()=>{player.current?.pause(); setEditing(!editing);}}>{editing ? "返回预览" : "编辑 / 裁剪"}</Button>}
     </div>
-    <audio className="audio-native-player" key={source.path} ref={player} controls={!editing} preload="metadata" src={imageUrl(source)} aria-label="素材音频预览"
+    <audio className="audio-native-player" key={source.path} ref={player} controls={!editing && !studioPlayback}
+      autoPlay={autoPlay} preload="metadata" src={imageUrl(source)} aria-label="素材音频预览"
       onLoadedMetadata={event=>{const value = event.currentTarget.duration; if(!Number.isFinite(value) || value <= 0){setFailed(true);return;} setFailed(false); setDuration(value); if(rangeRef.current.end === 0){const next = {start: 0, end: value}; rangeRef.current = next; setRange(next);}}}
       onTimeUpdate={event=>setCurrentTime(event.currentTarget.currentTime)} onPlay={event=>{if(saving){event.currentTarget.pause();return;} if(editing && (event.currentTarget.currentTime < range.start || event.currentTarget.currentTime >= range.end))event.currentTarget.currentTime = range.start; setPlaying(true);}}
-      onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)} onError={()=>{setFailed(true); setPlaying(false);}}/>
+      onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)} onVolumeChange={event => setVolume(event.currentTarget.volume)}
+      onError={()=>{setFailed(true); setPlaying(false);}}/>
+    {studioPlayback && !editing && <PreviewPlayback playing={playing} disabled={failed || saving} currentTime={currentTime}
+      duration={duration} volume={volume} onToggle={toggle} onSeek={seek} onVolumeChange={value => {
+        if (player.current) player.current.volume = value;
+      }}/>}
     {failed && <div role="alert" className="audio-editor-feedback is-error">音频加载失败<Button onClick={()=>{setFailed(false); player.current?.load();}}>重新加载</Button></div>}
     {editing && <section className="audio-trim-editor" aria-label="音频裁剪">
       <div className="audio-waveform-workspace">

@@ -64,7 +64,7 @@ const fixtureImage = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" heigh
     await page.route('**/media?*', route => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: fixtureImage }));
     await page.goto(process.env.QA_URL || 'http://127.0.0.1:1420');
     await page.getByRole('menuitem', { name: '剧集', exact: true }).click();
-    await page.locator('.episode-card').getByRole('button', { name: '编辑', exact: true }).click();
+    await page.locator('.episode-card').getByRole('button', { name: /^编辑剧集：/ }).click();
     await page.getByRole('tab', { name: '场景', exact: true }).click();
     await page.getByRole('button', { name: '查看场景「标注场景」', exact: true }).click();
     await page.getByRole('button', { name: '编辑片段：标注场景', exact: true }).click();

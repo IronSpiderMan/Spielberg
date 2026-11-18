@@ -1,0 +1,16 @@
+.preview-playback {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.preview-playback > .studio-slider { flex: 1; }
+.preview-playback > span { flex: none; white-space: nowrap; }
+.preview-playback-volume { display: flex; flex: 0 0 clamp(58px, 12vw, 100px); align-items: center; gap: 6px; }
+.preview-playback-volume svg { flex: none; }

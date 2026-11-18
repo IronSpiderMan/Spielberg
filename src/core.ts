@@ -116,6 +116,8 @@ export type Episode = {
   scenes: Scene[];
   playback_units: PlaybackUnit[];
   cover_media?: Media;
+  final_video_media_id?: number | null;
+  final_video_media?: Media | null;
 };
 export type ProjectDocument = { id: string; title: string; content: string };
 export type ProjectTimelineEvent = { id: string; content: string };

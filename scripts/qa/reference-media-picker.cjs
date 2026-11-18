@@ -61,7 +61,7 @@ const fs = require('node:fs');
     const edit = async () => {
       const editClip = page.getByRole('button', { name: '编辑片段：混合来源参考', exact: true });
       const sceneCard = page.getByRole('button', { name: '查看场景「混合来源参考」', exact: true });
-      const editEpisode = page.locator('.episode-card').getByRole('button', { name: '编辑', exact: true });
+      const editEpisode = page.locator('.episode-card').getByRole('button', { name: /^编辑剧集：/ });
       await editClip.or(sceneCard).or(editEpisode).first().waitFor();
       if (await editEpisode.isVisible()) {
         await editEpisode.click();

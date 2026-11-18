@@ -18,8 +18,9 @@ pub fn install(c: &Connection) -> Result<(), String> {
     CREATE TABLE IF NOT EXISTS edit_outputs(edit_id TEXT NOT NULL REFERENCES edit_projects(id) ON DELETE CASCADE,media_id INTEGER NOT NULL REFERENCES media(id),created_at TEXT NOT NULL,PRIMARY KEY(edit_id,media_id));").map_err(|e|e.to_string())?;
     let _=c.execute("ALTER TABLE edit_outputs ADD COLUMN request TEXT",[]);
     let clip_schema = c.prepare("SELECT id FROM clips LIMIT 0").is_ok();
+    let episode_final_video = c.prepare("SELECT final_video_media_id FROM episodes LIMIT 0").is_ok();
     let view_sql:Option<String>=c.query_row("SELECT sql FROM sqlite_master WHERE type='view' AND name='asset_usage'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-    if view_sql.is_some_and(|sql|!sql.contains("edit_sources") || !sql.contains("role_audio")){c.execute_batch("DROP VIEW asset_usage;").map_err(|e|e.to_string())?;}
+    if view_sql.is_some_and(|sql|!sql.contains("edit_sources") || !sql.contains("role_audio") || episode_final_video && !sql.contains("final_video_media_id")){c.execute_batch("DROP VIEW asset_usage;").map_err(|e|e.to_string())?;}
     let mut view = asset_sql("CREATE INDEX IF NOT EXISTS media_active ON media(deleted_at,id);
     CREATE TABLE IF NOT EXISTS revisions(section TEXT PRIMARY KEY, version INTEGER NOT NULL DEFAULT 0);
     CREATE VIEW IF NOT EXISTS asset_usage AS
@@ -50,6 +51,9 @@ pub fn install(c: &Connection) -> Result<(), String> {
             UNION ALL SELECT sv.media_id,'scene',s.id,s.title,e.id,e.title,CASE WHEN s.video_media_id=sv.media_id THEN '当前视频' ELSE '候选视频' END FROM scene_videos sv JOIN scenes s ON s.id=sv.scene_id JOIN episodes e ON e.id=s.episode_id");
         ("clips","clip_videos","clip_scripts","clip_options")
     } else { ("scenes","scene_videos","scene_scripts","scene_options") };
+    if episode_final_video {
+        view.push_str(" UNION ALL SELECT final_video_media_id,'episode',id,title,id,title,'剧集成片' FROM episodes WHERE final_video_media_id IS NOT NULL");
+    }
     view.push(';');
     c.execute_batch(&view).map_err(|e|e.to_string())?;
     for (table, sections) in [
@@ -68,7 +72,8 @@ pub fn install(c: &Connection) -> Result<(), String> {
     }
     // Foreign keys also need to reject references to soft-deleted assets.
     for (table, columns) in [("roles",vec!["design_media_id"]),("role_audio",vec!["media_id"]),(image_links,vec!["media_id"]),("episodes",vec!["cover_media_id"]),(clip_table,vec!["first_media_id","last_media_id","reference_media_id","video_media_id"]),(clip_videos,vec!["media_id"])]
-        .into_iter().chain(clip_schema.then_some([("scenes",vec!["video_media_id"]),("scene_videos",vec!["media_id"])]).into_iter().flatten()) {
+        .into_iter().chain(clip_schema.then_some([("scenes",vec!["video_media_id"]),("scene_videos",vec!["media_id"])]).into_iter().flatten())
+        .chain(episode_final_video.then_some(("episodes",vec!["final_video_media_id"]))) {
         let sql_table = if table == "roles" { asset_table } else { table };
         for event in ["INSERT","UPDATE"] {
             for column in &columns {

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type VideoHTM
 import AssetThumbnail, { cachedThumbnailUrl, loadThumbnailUrl } from "../AssetThumbnail";
 import { imageUrl, post, type Media } from "../core";
 import { VideoTrimTimeline } from "./VideoTrimTimeline";
+import { PreviewPlayback } from "./PreviewPlayback";
 import { useVideoTrimFrames } from "./useVideoTrimFrames";
 import "./image-preview.css";
 import "./video-preview.css";
@@ -29,6 +30,7 @@ type Props = {
   initialTime?: number;
   playbackKey?: string | number;
   allowEdit?: boolean;
+  studioPlayback?: boolean;
 };
 const noVideos: Media[] = [];
 
@@ -60,11 +62,12 @@ export function VideoPreviewModal({ visible, afterClose, ...props }: Props) {
   </Modal>;
 }
 
-function VideoPreview({ media, onClose, title = "视频预览", videos = noVideos, projectId, onMediaChange, toolbar, footer, onEnded, allowLoop = true, autoPlay = false, initialTime = 0, allowEdit = true, editing, setEditing, saving, setSaving }: Omit<Props, "visible"> & { media: Media; editing: boolean; setEditing: (value: boolean) => void; saving: boolean; setSaving: (value: boolean) => void }) {
+function VideoPreview({ media, onClose, title = "视频预览", videos = noVideos, projectId, onMediaChange, toolbar, footer, onEnded, allowLoop = true, autoPlay = false, initialTime = 0, allowEdit = true, studioPlayback, editing, setEditing, saving, setSaving }: Omit<Props, "visible"> & { media: Media; editing: boolean; setEditing: (value: boolean) => void; saving: boolean; setSaving: (value: boolean) => void }) {
   const player = useRef<HTMLVideoElement>(null);
   const [metadata, setMetadata] = useState({ width: 0, height: 0, duration: 0 });
   const [currentTime, setCurrentTime] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
   const [fit, setFit] = useState(true);
@@ -258,9 +261,9 @@ function VideoPreview({ media, onClose, title = "视频预览", videos = noVideo
     <div className="image-preview-stage video-preview-stage">
       {canNavigate && <button type="button" className="image-preview-nav is-previous" aria-label="上一个视频" title="上一个视频（←）" onClick={() => move(-1)}><ChevronLeft size={24} /></button>}
       <div className={`video-preview-viewport${fit ? "" : " is-actual-size"}`} aria-label="视频画布">
-        <video ref={player} src={`${imageUrl(media)}#t=0.001`} poster={!hasFrame ? poster || undefined : undefined} aria-label={media.name} controls={!editing && !saving} playsInline preload="auto" autoPlay={autoPlay} loop={!editing && allowLoop && loop}
+        <video ref={player} src={`${imageUrl(media)}#t=0.001`} poster={!hasFrame ? poster || undefined : undefined} aria-label={media.name} controls={!editing && !saving && !studioPlayback} playsInline preload="auto" autoPlay={autoPlay} loop={!editing && allowLoop && loop}
           style={!fit && ready ? { width: metadata.width, height: metadata.height } : undefined}
-          onClick={() => { if (editing) togglePlay(); }}
+          onClick={() => { if (editing || studioPlayback) togglePlay(); }}
           onLoadedMetadata={event => {
             const video = event.currentTarget;
             setMetadata({ width: video.videoWidth, height: video.videoHeight, duration: video.duration });
@@ -278,7 +281,7 @@ function VideoPreview({ media, onClose, title = "视频预览", videos = noVideo
           onLoadedData={event => frameLoaded(event.currentTarget)} onSeeked={event => frameLoaded(event.currentTarget)} onCanPlay={event => frameLoaded(event.currentTarget)}
           onWaiting={() => setLoading(true)} onPlaying={() => { setHasFrame(true); setLoading(false); }}
           onPlay={event => {
-            if (!editing) return;
+            if (!editing) { if (studioPlayback) setPreviewing(true); return; }
             if (saving) { event.currentTarget.pause(); return; }
             if (event.currentTarget.currentTime < range.start || event.currentTarget.currentTime >= range.end) event.currentTarget.currentTime = range.start;
             setPreviewing(true);
@@ -287,7 +290,8 @@ function VideoPreview({ media, onClose, title = "视频预览", videos = noVideo
             if (editing && trimLoop && !saving) { const video=player.current;if(video){video.currentTime=range.start;void video.play().catch(()=>{});} }
             else if (!editing) onEnded?.();
           }}
-          onVolumeChange={event => setMuted(event.currentTarget.muted)} onRateChange={event => setSpeed(event.currentTarget.playbackRate)}
+          onVolumeChange={event => {setMuted(event.currentTarget.muted); setVolume(event.currentTarget.volume);}}
+          onRateChange={event => setSpeed(event.currentTarget.playbackRate)}
           onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)} onError={() => { setFailed(true); setLoading(false); }} />
       </div>
       {((loading && !hasFrame && !poster) || failed) && <div className={`image-preview-placeholder video-preview-placeholder${failed ? " is-error" : ""}`} role={failed ? "alert" : "status"}>
@@ -326,7 +330,14 @@ function VideoPreview({ media, onClose, title = "视频预览", videos = noVideo
       {saved && <div className="video-trim-feedback is-success" role="status"><CheckCircle2 size={16}/><span>已保存：{saved.name}</span><Button size="small" onClick={()=>{player.current?.pause();setPreviewing(false);setResultOpen(true);}}>预览结果</Button></div>}
       <div className="video-trim-shortcuts"><span>空格 播放 / 暂停 · ← → 微调播放位置 · I / O 标记起止点</span><span>⌘ / Ctrl Z 撤销 · Esc 关闭</span></div>
     </section>}
-    {!editing && <div className="image-preview-status"><span>{time(currentTime)} / {time(metadata.duration)}<i />{fit ? "适应窗口" : "原始尺寸"}<i />{canNavigate && <>← / → 切换<i /></>}{saving ? "正在保存…" : "Esc 关闭"}</span></div>}
+    {!editing && (studioPlayback
+      ? <PreviewPlayback playing={previewing} disabled={!ready || saving} currentTime={currentTime} duration={metadata.duration}
+          volume={muted ? 0 : volume} onToggle={() => togglePlay()} onSeek={value => {
+            if (player.current) {player.current.currentTime = value; setCurrentTime(value);}
+          }} onVolumeChange={value => {
+            if (player.current) {player.current.volume = value; player.current.muted = false;}
+          }}/>
+      : <div className="image-preview-status"><span>{time(currentTime)} / {time(metadata.duration)}<i />{fit ? "适应窗口" : "原始尺寸"}<i />{canNavigate && <>← / → 切换<i /></>}{saving ? "正在保存…" : "Esc 关闭"}</span></div>)}
     {!editing && !saving && (canNavigate || footer) && <div className="video-preview-bottom-bar">
     {canNavigate && <div className="image-preview-filmstrip video-preview-filmstrip" aria-label="视频列表">
       <span className="image-preview-position" aria-live="polite">{currentIndex + 1} / {videos.length}</span>

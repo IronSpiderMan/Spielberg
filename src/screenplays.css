@@ -106,6 +106,10 @@
 .episode-editor-tabs > button:disabled { opacity: .55; cursor: wait; }
 .episode-writing-pane { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .episode-writing-pane > .screenplay-page { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.episode-cut-pane { flex: 1; min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 2px 2px 16px; }
+@media (min-width: 1001px) {
+  .app .content:has(> .episode-editor-page > .episode-cut-pane:not([hidden])) { padding-bottom: 12px; }
+}
 .episode-editor-page [hidden] { display: none !important; }
 .episode-storyboard-tools { flex: none; border: 1px solid var(--ui-border); border-radius: 10px; margin-bottom: 12px; background: var(--ui-bg); }
 .episode-storyboard-tools > summary { padding: 12px 16px; cursor: pointer; color: var(--ui-primary); font-size: 13px; }
@@ -118,6 +122,8 @@
 .episode-details-pane .episode-cover-controls .episode-cover { width: min(100%, 240px); height: auto; aspect-ratio: 16 / 9; }
 .episode-details-pane .episode-cover-actions { gap: 8px; }
 .episode-details-pane .episode-cover-actions .arco-btn { padding: 0 10px; }
+.episode-final-video-field { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.episode-final-video-field .arco-select { width: 100%; }
 @media (max-width: 1100px) {
   .episode-editor-navigation { flex-wrap: wrap; }
   .episode-editor-tabs { flex: 1 1 100%; }

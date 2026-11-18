@@ -640,7 +640,7 @@ c.execute('UPDATE agent_sessions SET messages=? WHERE id=?',(json.dumps(messages
   assert.deepEqual(JSON.parse(mentionPrompt.split('\n').at(-1)),expected);
 
   await page.getByRole('menuitem',{name:'剧集',exact:true}).click();
-  await page.locator('.episode-card').filter({hasText:episode.title}).getByRole('button',{name:'编辑',exact:true}).click();
+  await page.locator('.episode-card').filter({hasText:episode.title}).getByRole('button',{name:/^编辑剧集：/}).click();
   await page.getByRole('tab',{name:'场景',exact:true}).click();
   await page.getByRole('button',{name:`查看场景「${scene.title}」`,exact:true}).click();
   await page.getByRole('button',{name:'编辑片段：进站',exact:true}).last().click();

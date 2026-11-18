@@ -90,6 +90,7 @@ import { EmptyState } from "./ui";
 import { STYLE_PRESETS } from "./prompt-presets";
 import { PROMPT_TEMPLATES } from "./prompt-templates";
 import "./prompts.css";
+const EpisodeCutEditor=lazy(()=>import("./MediaEditor").then(m=>({default:m.EpisodeCutEditor})));
 const SequencePreview=lazy(()=>import("./creation").then(m=>({default:m.SequencePreview})));
 const ImageStudio=lazy(()=>import("./creation").then(m=>({default:m.ImageStudio})));
 
@@ -341,6 +342,62 @@ function EpisodeCover({episode}: {episode: {cover_media?: Media; playback_units?
   const video = scene && (sceneVideos(scene).find(video => video.id === scene.video_media_id) || sceneVideos(scene)[0]);
   return <div className="episode-cover">{episode.cover_media ? <img src={imageUrl(episode.cover_media)} alt="剧集封面"/> : video ? <video src={`${imageUrl(video)}#t=0.001`} muted preload="auto" aria-label="默认剧集封面"/> : <Film size={28}/>}</div>;
 }
+
+function EpisodeFinalVideoField({episode, data, reload, disabled, onBusyChange}: {
+  episode: Episode;
+  data: Snapshot;
+  reload: () => void | Promise<void>;
+  disabled: boolean;
+  onBusyChange: (busy: boolean) => void;
+}) {
+  const [video, setVideo] = useState(episode.final_video_media ?? null);
+  const [preview, setPreview] = useState<Media | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const pending = useRef(false);
+  useEffect(() => { setVideo(episode.final_video_media ?? null); }, [episode.final_video_media]);
+  const options = React.useMemo(() => data.media.filter(item => item.kind === "video")
+    .map(item => ({value: item.id, label: item.name})), [data.media]);
+
+  const changeVideo = async (choice: number | null | "upload") => {
+    if (disabled || pending.current || choice === video?.id) return;
+    pending.current = true;
+    onBusyChange(true);
+    setUploading(choice === "upload");
+    try {
+      let id: number | null;
+      if (choice === "upload") {
+        const path = await open({multiple: false, filters: [{name: "视频", extensions: ["mp4", "mov", "webm", "mkv"]}]});
+        if (typeof path !== "string") return;
+        id = (await post<Media>("/media/import", {project_id: data.project.id, source_path: path})).id;
+      } else {
+        id = choice;
+      }
+      const updated = await post<Episode>("/episodes/update", {project_id: data.project.id, id: episode.id, final_video_media_id: id});
+      setVideo(updated.final_video_media ?? null);
+      Message.success(id === null ? "已解除成片关联" : "已保存为本集成片");
+      try { await reload(); } catch { Message.warning("成片已更新，刷新项目失败"); }
+    } catch (error) { Message.error(String(error)); }
+    finally {
+      pending.current = false;
+      setUploading(false);
+      onBusyChange(false);
+    }
+  };
+
+  return <section className="episode-final-video-field" aria-label="剧集成片">
+    <Select aria-label="选择成片素材" showSearch options={options} disabled={disabled} value={video?.id}
+      placeholder="从素材库选择视频" onChange={id => { if (typeof id === "number") void changeVideo(id); }} />
+    <Space wrap size={8}>
+      <Button size="small" icon={<Upload size={15}/>} loading={uploading} disabled={disabled} onClick={() => void changeVideo("upload")}>上传成片</Button>
+      {video && <>
+        <Button size="small" icon={<Play size={14}/>} disabled={disabled} onClick={() => setPreview(video)}>播放成片</Button>
+        <Button size="small" disabled={disabled} onClick={() => void changeVideo(null)}>解除关联</Button>
+      </>}
+    </Space>
+    <VideoPreviewModal media={preview} projectId={data.project.id} studioPlayback onClose={() => setPreview(null)}/>
+  </section>;
+}
+
 function VideoAsset({video, scene, projectId, reload, thumbnail=false}: {video:Media;scene?:Clip;projectId:string;reload?:()=>void;thumbnail?:boolean}) {
   const [preview,setPreview] = useState(false);
   const [deleting,setDeleting] = useState(false);
@@ -540,13 +597,7 @@ export function Episodes({
     clips?: Clip[];
   } | null>(() => data.episodes.find(item => item.id === initialEpisodeId) || null);
   useEffect(()=>{if(initialEpisodeId)setEpisode(data.episodes.find(e=>e.id===initialEpisodeId)||null);},[initialEpisodeId]);
-  const [batch, setBatch] = useState<Episode | null>(null);
-  const currentBatch = batch && (data.episodes.find(episode => episode.id === batch.id) || batch);
-  const [count, setCount] = useState(1);
-  const [batchMode, setBatchMode] = useState("generate");
-  const [batchResult, setBatchResult] = useState<Media | null>(null);
-  const [progress, setProgress] = useState("");
-  const [running, setRunning] = useState(false);
+  const [finalPreview, setFinalPreview] = useState<Media | null>(null);
   const [episodeQuery,setEpisodeQuery]=useState("");
   const [episodePage,setEpisodePage]=useState(1);
   const episodeLibraryRef=useRef<HTMLElement>(null);
@@ -559,57 +610,6 @@ export function Episodes({
   useEffect(()=>{episodeLibraryRef.current?.querySelector(".episode-list")?.scrollTo({top:0});},[currentEpisodePage,episodeQuery]);
   const [reorderingEpisodes,setReorderingEpisodes]=useState(false);
   const moveEpisode=async(index:number,offset:number)=>{const ids=data.episodes.map(item=>item.id);[ids[index],ids[index+offset]]=[ids[index+offset],ids[index]];setReorderingEpisodes(true);try{await post("/episodes/reorder",{project_id:data.project.id,episode_ids:ids});reload();}catch(e){Message.error(String(e));}finally{setReorderingEpisodes(false);}};
-  const [failures, setFailures] = useState<string[]>([]);
-
-  const generateBatch = async () => {
-    if (!currentBatch) return;
-    if (batchMode === "existing") {
-      setRunning(true); setBatchResult(null);
-      try {setBatchResult(await post<Media>("/episodes/merge", {project_id: data.project.id, episode_id: currentBatch.id})); await reload(); Message.success("合并完成，已保存到素材库");}
-      catch(e) {Message.error(String(e));} finally {setRunning(false);} return;
-    }
-    let requests: { path: string; request: object; title: string }[];
-    try {
-      requests = currentBatch.playback_units.map(unit => {
-        if (unit.kind === "scene") return { path: "/generations/scene-video", request: { scene_id: unit.id }, title: unit.title };
-        const clip = currentBatch.clips.find(item => item.id === unit.id);
-        if (!clip) throw new Error(`找不到片段 ${unit.title}`);
-        return { path: "/generations/video", request: videoRequest(clip, data.settings, currentBatch.scenes.find(scene => scene.id === clip.scene_id)), title: unit.title };
-      });
-    } catch (e) {
-      Message.error(String(e));
-      return;
-    }
-    setRunning(true);
-    setFailures([]);
-    const errors: string[] = [];
-    let done = 0;
-    try {
-      for (const { path, request, title } of requests) {
-        for (let i = 0; i < count; i++) {
-          setProgress(`正在生成 ${done + 1} / ${requests.length * count}`);
-          try {
-            await post(path, {
-              project_id: data.project.id,
-              ...request,
-            });
-          } catch (e) {
-            errors.push(
-              `${title}，视频 ${i + 1}：${String(e)}`,
-            );
-          }
-          done++;
-        }
-      }
-      await reload();
-      setFailures(errors);
-      setProgress(
-        `已完成：${done - errors.length} 个成功，${errors.length} 个失败`,
-      );
-    } finally {
-      setRunning(false);
-    }
-  };
   const makeEpisode = async () => {
     const x = await post("/episodes", {
       project_id: data.project.id,
@@ -649,35 +649,18 @@ export function Episodes({
                 <div className="episode-number">
                   EP {String(n + 1).padStart(2, "0")}
                 </div>
-                <div className="episode-info episode-edit-trigger" role="button" tabIndex={0} aria-label={`编辑剧集：${ep.title}`} onClick={() => setEpisode(ep)} onKeyDown={event => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setEpisode(ep);
-                  }
-                }}>
-                  <h3>{ep.title}</h3>
-                  <p>{ep.description || "点击编辑剧集简介"}</p>
+                <div className="episode-info">
+                  <h3><button type="button" className="episode-edit-trigger" aria-label={`编辑剧集：${ep.title}`}
+                    onClick={() => setEpisode(ep)}>{ep.title}</button></h3>
+                  <p>{ep.description || "暂无简介"}</p>
                 </div>
                 <Space size={2}><Button size="mini" aria-label="上移剧集" title="上移剧集" disabled={reorderingEpisodes||n===0} icon={<ArrowUp size={14}/>} onClick={()=>void moveEpisode(n,-1)}/><Button size="mini" aria-label="下移剧集" title="下移剧集" disabled={reorderingEpisodes||n===data.episodes.length-1} icon={<ArrowDown size={14}/>} onClick={()=>void moveEpisode(n,1)}/></Space>
                 <span className="subtle">{ep.scenes.length} 个场景 · {ep.clips.length} 个片段</span>
-                <Button
-                  type="primary"
-                  disabled={!ep.clips.length || running}
-                  icon={<Sparkles size={14} />}
-                  onClick={() => {
-                    setBatch(ep); setBatchMode("generate"); setBatchResult(null);
-                    setProgress("");
-                    setFailures([]);
-                  }}
-                >
-                  生成 / 合并
-                </Button>
-                <Button type="text" onClick={() => setEpisode(ep)}>
-                  编辑
-                </Button>
+                {ep.final_video_media && <Button type="text" icon={<Play size={14}/>}
+                  aria-label={`播放成片：${ep.title}`} onClick={() => setFinalPreview(ep.final_video_media ?? null)}>播放成片</Button>}
                 <ConfirmPopover
                   title="删除这集？"
-                  content={`将删除「${ep.title}」及其全部剧本、场景和片段，素材库中的文件会保留。删除后无法撤销。`}
+                  content={`将删除「${ep.title}」及其剧本、场景、片段和剪辑草稿，素材库中的文件会保留。删除后无法撤销。`}
                   okText="删除剧集"
                   onOk={() =>
                     post("/episodes/delete", {
@@ -689,6 +672,7 @@ export function Episodes({
                   <Button
                     type="text"
                     status="danger"
+                    className="episode-delete"
                     aria-label={`删除剧集 ${ep.title}`}
                     icon={<Trash2 size={15} />}
                   />
@@ -710,61 +694,87 @@ export function Episodes({
         <Pagination className="asset-pagination" current={currentEpisodePage} pageSize={24} total={filteredEpisodes.length} onChange={setEpisodePage} showTotal />
       </div>}
 
-      <Modal
-        className="batch-generation-modal"
-        title={`生成剧集 · ${batch?.title || ""}`}
-        visible={!!batch}
-        onCancel={() => {
-          setBatch(null);
-        }}
-        maskClosable
-        closable
-        footer={
-          <Space>
-            <Button onClick={() => setBatch(null)}>
-              关闭
-            </Button>
-            <Button type="primary" loading={running} disabled={!currentBatch?.playback_units.length || (batchMode === "existing" && !currentBatch.playback_units.every(unit => unit.video_media_id))} onClick={generateBatch}>
-              {batchMode === "existing" ? "合并已有视频" : `生成 ${count * (currentBatch?.playback_units.length || 0)} 个视频`}
-            </Button>
-          </Space>
-        }
-      >
-        <p className="batch-generation-help">
-          使用已保存的场景共享设定、片段描述和生成参数。选择一镜到底的场景将生成一条完整视频。
-        </p>
-        <Form layout="vertical" className="batch-generation-form">
-          <Form.Item label="生成方式">
-            <Select value={batchMode} onChange={setBatchMode} disabled={running} options={[{label:"生成新视频",value:"generate"},{label:"合并已有视频",value:"existing"}]} />
-          </Form.Item>
-          {batchMode === "existing" && <div className="concat-pickers">{currentBatch?.playback_units.map(unit =>
-            <Form.Item key={`${unit.kind}-${unit.id}`} label={unit.title}>
-              <Select disabled={running} value={unit.video_media_id || undefined} placeholder="选择视频版本"
-                options={sceneVideos(unit).map((video, index) => ({label:`视频 ${index+1} · ${video.name}`,value:video.id}))}
-                onChange={async id => { try { await selectPlaybackVideo(data.project.id, unit, id); setBatchResult(null); await reload(); } catch (e) { Message.error(String(e)); } }} />
-            </Form.Item>
-          )}</div>}
-          <Form.Item hidden={batchMode === "existing"} label="每项生成数量">
-            <Select disabled={running} value={count} onChange={setCount}>
-              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-                <Select.Option key={n} value={n}>
-                  {n} 个视频
-                </Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-        </Form>
-        {batchResult && <PreviewVideo media={batchResult} projectId={data.project.id}/>}
-        {progress && <p role="status">{progress}</p>}
-        {failures.map((error, i) => (
-          <p className="generation-error" key={i}>
-            {error}
-          </p>
-        ))}
-      </Modal>
-
+      <VideoPreviewModal media={finalPreview} projectId={data.project.id} studioPlayback onClose={() => setFinalPreview(null)} />
     </section>
   );
+}
+
+function EpisodeBatchGeneration({data, episode, reload, disabled}: {
+  data: Snapshot; episode: Episode; reload: () => void; disabled: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [count, setCount] = useState(1);
+  const [progress, setProgress] = useState("");
+  const [running, setRunning] = useState(false);
+  const [failures, setFailures] = useState<string[]>([]);
+
+  const generateBatch = async () => {
+    if (running) return;
+    let requests: { path: string; request: object; title: string }[];
+    try {
+      requests = episode.playback_units.map(unit => {
+        if (unit.kind === "scene") return { path: "/generations/scene-video", request: { scene_id: unit.id }, title: unit.title };
+        const clip = episode.clips.find(item => item.id === unit.id);
+        if (!clip) throw new Error(`找不到片段 ${unit.title}`);
+        return { path: "/generations/video", request: videoRequest(clip, data.settings, episode.scenes.find(scene => scene.id === clip.scene_id)), title: unit.title };
+      });
+    } catch (e) {
+      Message.error(String(e));
+      return;
+    }
+    setRunning(true);
+    setFailures([]);
+    const errors: string[] = [];
+    let done = 0;
+    try {
+      for (const { path, request, title } of requests) {
+        for (let i = 0; i < count; i++) {
+          setProgress(`正在生成 ${done + 1} / ${requests.length * count}`);
+          try {
+            await post(path, {
+              project_id: data.project.id,
+              ...request,
+            });
+          } catch (e) {
+            errors.push(
+              `${title}，视频 ${i + 1}：${String(e)}`,
+            );
+          }
+          done++;
+        }
+      }
+      await reload();
+      setFailures(errors);
+      setProgress(
+        `已完成：${done - errors.length} 个成功，${errors.length} 个失败`,
+      );
+    } catch (error) {
+      Message.error(String(error));
+    } finally {
+      setRunning(false);
+    }
+  };
+  return <>
+    <Button icon={<Sparkles size={15}/>} disabled={disabled || running} onClick={() => {
+      setProgress(""); setFailures([]); setVisible(true);
+    }}>批量生成视频</Button>
+    <Modal className="batch-generation-modal" title={`生成剧集 · ${episode.title}`} visible={visible}
+      onCancel={() => setVisible(false)} footer={<Space>
+        <Button onClick={() => setVisible(false)}>关闭</Button>
+        <Button type="primary" loading={running} disabled={!episode.playback_units.length} onClick={generateBatch}>
+          生成 {count * episode.playback_units.length} 个视频
+        </Button>
+      </Space>}>
+      <p className="batch-generation-help">按已保存的参数生成视频。一镜到底场景按整场生成，其余场景按片段生成。</p>
+      <Form layout="vertical" className="batch-generation-form">
+        <Form.Item label="每项生成数量">
+          <Select disabled={running} value={count} onChange={setCount} options={[1, 2, 3, 4, 5, 6, 8, 10].map(value => ({value, label: `${value} 个视频`}))}/>
+        </Form.Item>
+      </Form>
+      {progress && <p role="status">{progress}</p>}
+      {failures.map((error, index) => <p className="generation-error" key={index}>{error}</p>)}
+    </Modal>
+  </>;
 }
 function EpisodeEditor({
   data,
@@ -791,7 +801,7 @@ function EpisodeEditor({
   onFocusedSceneChange?: (target: AgentEditorTarget | null) => void;
   onOpenAgent?: (trigger: EventTarget | null) => void;
 }) {
-  const [view, setView] = useState<"markdown" | "csv" | "details" | "scenes">(initialView);
+  const [view, setView] = useState<"markdown" | "csv" | "details" | "scenes" | "cut">(initialView);
   const scriptEditor = useRef<ScreenplayEditorHandle>(null);
   const [scriptStatus, setScriptStatus] = useState({ dirty: false, busy: false });
   const onScriptStatus = useCallback((dirty: boolean, busy: boolean) => setScriptStatus(current => current.dirty === dirty && current.busy === busy ? current : { dirty, busy }), []);
@@ -805,12 +815,19 @@ function EpisodeEditor({
   const [description, setDescription] = useState(episode?.description || "");
   const [board,setBoard] = useState<Storyboard | undefined>(episode?.storyboard || undefined);
   const [generatingBoard,setGeneratingBoard] = useState(false);
+  const [finalVideoBusy, setFinalVideoBusy] = useState(false);
+  const [cutVisited, setCutVisited] = useState(false);
+  const [cutStatus, setCutStatus] = useState({dirty: false, busy: false});
+  const onCutStatus = useCallback((dirty: boolean, busy: boolean) =>
+    setCutStatus(current => current.dirty === dirty && current.busy === busy ? current : {dirty, busy}), []);
   const boardEpisode=useRef(episode?.id);
   useEffect(() => {
     if(boardEpisode.current===episode?.id) return;
     boardEpisode.current=episode?.id;
     setBaseline(episode);
     setView(initialView);
+    setCutVisited(false);
+    setCutStatus({dirty: false, busy: false});
     setBoard(episode?.storyboard || undefined);
     setCover(episode?.cover_media);
     setTitle(episode?.title || "");
@@ -821,20 +838,22 @@ function EpisodeEditor({
   const onSceneStatus = useCallback((dirty: boolean, busy: boolean) =>
     setSceneDraft(current => current.dirty === dirty && current.busy === busy ? current : { dirty, busy }), []);
   const dirty = JSON.stringify(board || null) !== JSON.stringify(baseline?.storyboard || null) || title !== (baseline?.title || "") || description !== (baseline?.description || "") || cover?.id !== baseline?.cover_media?.id || scriptStatus.dirty;
-  useEditGuard(dirty || saving || generatingBoard || scriptStatus.busy || sceneDraft.dirty || sceneDraft.busy);
+  const editorLocked = saving || generatingBoard || scriptStatus.busy || sceneDraft.busy || cutStatus.busy || finalVideoBusy;
+  const hasUnsavedChanges = dirty || sceneDraft.dirty || cutStatus.dirty;
+  useEditGuard(hasUnsavedChanges || editorLocked);
   useEffect(() => {
-    if (!dirty && !saving && !generatingBoard && !scriptStatus.busy && !sceneDraft.dirty && !sceneDraft.busy) return;
+    if (!hasUnsavedChanges && !editorLocked) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, saving, generatingBoard, scriptStatus.busy, sceneDraft]);
+  }, [hasUnsavedChanges, editorLocked]);
   const close = () => {
-    if (saving || generatingBoard || scriptStatus.busy || sceneDraft.busy) return;
-    if (dirty || sceneDraft.dirty) confirmDiscard(onClose);
+    if (editorLocked) return;
+    if (hasUnsavedChanges) confirmDiscard(onClose);
     else onClose();
   };
   const save = async () => {
-    if (saving || generatingBoard || scriptStatus.busy || !episode) return;
+    if (saving || generatingBoard || scriptStatus.busy || finalVideoBusy || !episode) return;
     if (!title.trim()) { Message.warning("请输入剧集标题"); return; }
     setSaving(true);
     try {
@@ -849,10 +868,9 @@ function EpisodeEditor({
   };
 
   const currentEpisode = data.episodes.find(ep => ep.id === episode?.id);
-  const editorLocked = saving || generatingBoard || scriptStatus.busy || sceneDraft.busy;
   const openClip = (scene: Clip) => {
     if (editorLocked) return;
-    if (dirty) confirmDiscard(() => editClip(scene));
+    if (dirty || cutStatus.dirty) confirmDiscard(() => editClip(scene));
     else editClip(scene);
   };
   const [copyingClip, setCopyingClip] = useState<number | null>(null);
@@ -1091,7 +1109,7 @@ function EpisodeEditor({
     <section className="episode-editor-page">
       <div className="section-title episode-editor-toolbar" hidden={editingSceneDetail}>
         <div className="episode-editor-heading"><Button icon={<ArrowLeft size={16}/>} disabled={editorLocked} onClick={close}>返回</Button><h1 title={title}>{title || "未命名剧集"}</h1></div>
-        <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy} loading={saving} onClick={save}>保存</Button></Space>
+        {(view !== "cut" || dirty) && <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>保存</Button></Space>}
       </div>
       <div className="episode-editor-navigation" hidden={editingSceneDetail}>
         <div className="episode-editor-tabs" role="tablist" aria-label="剧集工作区">
@@ -1099,10 +1117,18 @@ function EpisodeEditor({
           <button type="button" role="tab" aria-selected={view === "markdown"} disabled={editorLocked} onClick={() => scriptEditor.current?.chooseFormat("markdown")}>剧本</button>
           <button type="button" role="tab" aria-selected={view === "csv"} disabled={editorLocked} onClick={() => scriptEditor.current?.chooseFormat("csv")}>分镜头剧本</button>
           <button type="button" role="tab" aria-selected={view === "details"} disabled={editorLocked} onClick={() => setView("details")}>剧集信息与片段</button>
+          <button type="button" role="tab" id="episode-cut-tab" aria-controls="episode-cut-panel" aria-selected={view === "cut"}
+            disabled={editorLocked || !currentEpisode} onClick={() => {setCutVisited(true);setView("cut");}}>剪辑</button>
         </div>
       </div>
       <div className="episode-writing-pane" hidden={view !== "markdown" && view !== "csv"}>
         <ScreenplayManager key={episode.id} ref={scriptEditor} data={data} episodeId={episode.id} reload={async () => { await reload(); }} disabled={saving || generatingBoard} board={board} onBoard={setBoard} onBoardBusy={setGeneratingBoard} onStatus={onScriptStatus} onFormatChange={setView} />
+      </div>
+      <div id="episode-cut-panel" className="episode-cut-pane" role="tabpanel" aria-labelledby="episode-cut-tab" hidden={view !== "cut"}>
+        {cutVisited && currentEpisode && <React.Suspense fallback={<div role="status">正在加载剪辑…</div>}>
+          <EpisodeCutEditor key={`${project.id}-${currentEpisode.id}`} data={data} episode={currentEpisode}
+            active={view === "cut"} reload={async () => { await reload(); }} onStatus={onCutStatus}/>
+        </React.Suspense>}
       </div>
       <div className="episode-scene-browser" hidden={view !== "scenes"}>
         {(!showingDetail || selecting) && <div className="scene-workspace-toolbar">
@@ -1125,6 +1151,9 @@ function EpisodeEditor({
                 {selectingScenes ? "合并所选场景" : "归为新场景"}（{selection.length}）
               </Button>
             </> : <>
+              {currentEpisode && !!currentEpisode.playback_units.length &&
+                <EpisodeBatchGeneration key={currentEpisode.id} data={data} episode={currentEpisode} reload={reload}
+                  disabled={editorLocked || !!clipCreation || copyingClip !== null}/>}
               {!!currentEpisode && currentEpisode.clips.length > 1 && <Dropdown trigger="click" position="br"
                 disabled={editorLocked || !!clipCreation || copyingClip !== null}
                 droplist={<Menu onClickMenuItem={key => beginSelection(key === "scenes" ? "scenes" : "clips")}>
@@ -1253,6 +1282,10 @@ function EpisodeEditor({
           <Input aria-label="剧集标题" value={title} onChange={setTitle} />
         </Form.Item>
         <Form.Item label="剧集简介" extra="故事正文请在「剧本」中编辑。"><Input.TextArea aria-label="剧集简介" value={description} onChange={setDescription} autoSize={{ minRows: 4 }} /></Form.Item>
+        {currentEpisode && <Form.Item label="剧集成片">
+          <EpisodeFinalVideoField key={currentEpisode.id} episode={currentEpisode} data={data} reload={reload}
+            disabled={editorLocked} onBusyChange={setFinalVideoBusy}/>
+        </Form.Item>}
       </Form>
       </fieldset>
       </Card>

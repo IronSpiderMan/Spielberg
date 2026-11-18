@@ -43,12 +43,28 @@ fn registry_path(s:&AppState)->PathBuf{s.root.join("projects.json")}
 fn registry(s:&AppState)->Result<Vec<Value>,String>{let p=registry_path(s);if !p.exists(){return Ok(vec![])}serde_json::from_str(&fs::read_to_string(p).map_err(|e|e.to_string())?).map_err(|e|e.to_string())}
 fn save_registry(s:&AppState,x:&[Value])->Result<(),String>{let temp=s.root.join("projects.json.tmp");fs::write(&temp,serde_json::to_string_pretty(x).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;fs::rename(temp,registry_path(s)).map_err(|e|e.to_string())}
 fn project(s:&AppState,id:&str)->Result<Value,String>{registry(s)?.into_iter().find(|x|x["id"]==id).ok_or("项目不存在".into())}
-fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,19) }
+fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,20) }
 fn migrate_to(c:&Connection,target:i64)->Result<(),String>{
  c.execute_batch("PRAGMA foreign_keys=ON;").map_err(|e|e.to_string())?;
  let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
  if version>=target{return Ok(())}
- if version==18{return migrate_asset_media_table(c)}
+ if version==19{
+   c.execute_batch("BEGIN IMMEDIATE").map_err(|e|e.to_string())?;
+   let result=(||{
+     let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+     if version==19 {
+       c.execute_batch("ALTER TABLE episodes ADD COLUMN final_video_media_id INTEGER REFERENCES media(id);
+         ALTER TABLE edit_projects ADD COLUMN episode_id INTEGER REFERENCES episodes(id) ON DELETE CASCADE;
+         CREATE UNIQUE INDEX edit_projects_episode ON edit_projects(episode_id);").map_err(|e|e.to_string())?;
+       catalog::install(c)?;
+       c.execute_batch("UPDATE revisions SET version=version+1 WHERE section='episodes'; PRAGMA user_version=20;").map_err(|e|e.to_string())?;
+     }
+     c.execute_batch("COMMIT").map_err(|e|e.to_string())
+   })();
+   if result.is_err(){let _=c.execute_batch("ROLLBACK");}
+   return result;
+ }
+ if version==18{migrate_asset_media_table(c)?;return migrate_to(c,target)}
  if version==17{migrate_role_media_names(c)?;return migrate_to(c,target)}
  if version==16{scenes::migrate(c)?;return migrate_to(c,target)}
  if version==15{
@@ -359,8 +375,20 @@ fn update_episode(s:&AppState,v:&Value)->Result<Value,String>{
 }
 fn update_episode_fields(c:&Connection,v:&Value)->Result<(),String>{
     let id=intv(v,"id")?;
-    if c.execute("UPDATE episodes SET title=?,description=?,cover_media_id=? WHERE id=?",
-        params![strv(v,"title")?,v.get("description").and_then(Value::as_str).unwrap_or(""),opti(v,"cover_media_id"),id])
+    let final_video = v.get("final_video_media_id");
+    let final_video_id = match final_video {
+        None | Some(Value::Null) => None,
+        Some(video) => {
+            let mid = video.as_i64().ok_or("成片素材 ID 无效")?;
+            let item = media(c, Some(mid)).ok_or("成片素材不存在或已删除")?;
+            if item["kind"] != "video" { return Err("成片必须是视频素材".into()); }
+            Some(mid)
+        }
+    };
+    if c.execute("UPDATE episodes SET title=?,description=?,cover_media_id=?,
+            final_video_media_id=CASE WHEN ? THEN ? ELSE final_video_media_id END WHERE id=?",
+        params![strv(v,"title")?,v.get("description").and_then(Value::as_str).unwrap_or(""),opti(v,"cover_media_id"),
+            final_video.is_some(),final_video_id,id])
         .map_err(|e|e.to_string())?!=1 {return Err("剧集不存在".into())}
     if let Some(board)=v.get("storyboard") {
         c.execute("UPDATE episodes SET storyboard=? WHERE id=?",params![board.to_string(),id]).map_err(|e|e.to_string())?;

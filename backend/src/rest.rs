@@ -88,6 +88,7 @@ fn enrich(c: &Connection, resource: &str, mut value: Value) -> ApiResult<Value> 
     } else if resource=="episodes" {
         value["storyboard"]=storyboard::load(c,id)?;
         value["cover_media"]=json!(media(c,opti(&value,"cover_media_id")));
+        value["final_video_media"]=json!(media(c,opti(&value,"final_video_media_id")));
         let clips=episode_clips(c,id)?;
         let mut scenes=rows(c,"scenes",None)?.into_iter().filter(|s|s["episode_id"]==id)
             .map(|s|enrich_scene(c,s,&clips)).collect::<ApiResult<Vec<_>>>()?;
@@ -177,7 +178,7 @@ fn get(c: &Connection, resource: &str, id: i64) -> ApiResult<Value> {
 fn validate(c: &Connection, resource: &str, value: &Value, create: bool) -> ApiResult<()> {
     let fields: &[&str]=match resource {
         "assets"=>&["name","description","enabled","category","design_media_id"],
-        "episodes"=>&["title","description","cover_media_id","storyboard"],
+        "episodes"=>&["title","description","cover_media_id","final_video_media_id","storyboard"],
         "clips"=>&["creation_mode","title","description","prompt","episode_id","scene_id","first_media_id","last_media_id","reference_media_id","generation_options"],
         "prompts"=>&["name","content","category"],
         "screenplays"=>&["title","content","format","episode_id"],
@@ -197,7 +198,9 @@ fn validate(c: &Connection, resource: &str, value: &Value, create: bool) -> ApiR
         if key.ends_with("_media_id") && !item.is_null() {
             let mid=item.as_i64().filter(|n|*n>0).ok_or_else(||bad("素材 ID 无效"))?;
             let m=media(c,Some(mid)).ok_or_else(||bad("引用的素材不存在或已删除"))?;
-            if m["kind"]!="image" {return Err(bad("该字段必须引用图片素材"))}
+            if key == "final_video_media_id" {
+                if m["kind"] != "video" {return Err(bad("成片必须是视频素材"))}
+            } else if m["kind"]!="image" {return Err(bad("该字段必须引用图片素材"))}
         }
         if ["asset_id","episode_id","scene_id"].contains(&key.as_str()) && !item.as_i64().is_some_and(|n|n>0) {return Err(bad(&format!("{key} 必须是正整数")))}
         if key=="creation_mode" && !["default","canvas"].contains(&item.as_str().unwrap_or("")){return Err(bad("创建方式必须为 default 或 canvas"))}

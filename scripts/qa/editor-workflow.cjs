@@ -78,8 +78,10 @@ const {spawnSync} = require('node:child_process');
     await page.getByRole('button', {name: '创建剪辑项目', exact: true}).click();
     const workbench = page.locator('.me-workbench');
     await workbench.waitFor();
+    assert.equal(await workbench.locator('select').count(), 0, 'Editor dropdowns use studio controls');
     const add = item => workbench.getByRole('button', {name: `添加到时间线 ${item.name}`, exact: true});
     const cursor = workbench.getByLabel('时间线播放头', {exact: true});
+    assert.equal(await cursor.evaluate(input => getComputedStyle(input).appearance), 'none', 'Playhead uses the studio slider');
     const undo = () => workbench.getByRole('button', {name: '撤销', exact: true}).click();
     const redo = () => workbench.getByRole('button', {name: '重做', exact: true}).click();
     const dropClip = async (source, target, coordinates = {}) => {
@@ -98,8 +100,14 @@ const {spawnSync} = require('node:child_process');
     await search.fill('');
     await workbench.getByRole('button', {name: `预览素材 ${video.name}`, exact: true}).click();
     await page.locator('.video-preview-modal:visible').waitFor();
+    await page.getByRole('slider', {name: '预览进度', exact: true}).waitFor();
+    assert.equal(await page.locator('.video-preview-modal video').evaluate(video => video.controls), false);
     assert.equal(await mainClips.count(), 0, 'Previewing a source must not append it');
     await page.getByRole('button', {name: '关闭视频预览', exact: true}).click();
+    await workbench.getByRole('button', {name: `预览素材 ${audio.name}`, exact: true}).click();
+    await page.locator('.audio-preview-modal:visible').getByRole('slider', {name: '预览音量', exact: true}).waitFor();
+    assert.equal(await page.locator('.audio-preview-modal audio').evaluate(audio => audio.controls), false);
+    await page.keyboard.press('Escape');
     await add(video).click();
     await page.waitForFunction(() => document.querySelector('.me-canvas video')?.readyState >= 2);
     const firstWidth = (await mainClips.first().boundingBox()).width;
@@ -146,12 +154,15 @@ const {spawnSync} = require('node:child_process');
 
     // Editing numeric controls is grouped and keeps the selected material in view.
     const outPoint = workbench.getByLabel('出点', {exact: true});
+    assert.equal(await outPoint.getAttribute('role'), 'spinbutton');
     await cursor.fill('7.5');
     await outPoint.focus(); await outPoint.fill('3.2'); await outPoint.fill('3'); await outPoint.blur();
     assert.equal(await outPoint.inputValue(), '3');
     assert.equal(await mainClips.first().locator('.me-clip-hit').getAttribute('aria-pressed'), 'true');
     assert(Number(await cursor.inputValue()) < 3);
     await undo(); assert.equal(await outPoint.inputValue(), '4', 'One undo restores a full numeric edit');
+    await outPoint.fill('2'); await outPoint.press('Escape');
+    assert.equal(await outPoint.inputValue(), '4', 'Escape cancels the numeric edit');
 
     // A split and delete can be driven by shortcuts; text fields keep native input behavior.
     await cursor.fill('1.5');

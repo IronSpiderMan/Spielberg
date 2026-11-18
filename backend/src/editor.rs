@@ -134,6 +134,12 @@ pub(super) fn process_audio(s: &AppState, v: &Value, extract: bool) -> Result<Va
 }
 pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,String> {
     let pid=project_id(v)?; let mut c=db(s,&pid)?;
+    let episode_id = v.get("episode_id").filter(|value| !value.is_null())
+        .map(|value| value.as_i64().filter(|id| *id > 0).ok_or("剧集 ID 无效")).transpose()?;
+    if let Some(episode_id) = episode_id {
+        let exists: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM episodes WHERE id=?)", [episode_id], |row| row.get(0)).map_err(|e| e.to_string())?;
+        if !exists { return Err("剧集不存在".into()); }
+    }
     if save {
         let id=strv(v,"id")?; Uuid::parse_str(&id).map_err(|_|"剪辑项目 ID 无效")?;
         let name=strv(v,"name")?.trim().chars().take(100).collect::<String>();
@@ -152,14 +158,26 @@ pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,Stri
             sources.insert(mid);
         }
         let tx=c.transaction().map_err(|e|e.to_string())?;
+        let belongs_elsewhere: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM edit_projects WHERE id=? AND episode_id IS NOT ?)",
+            params![id, episode_id], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if belongs_elsewhere { return Err("剪辑草稿归属不匹配".into()); }
+        if let Some(episode_id) = episode_id {
+            let already_saved: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM edit_projects WHERE episode_id=? AND id!=?)",
+                params![episode_id, id], |row| row.get(0),
+            ).map_err(|e| e.to_string())?;
+            if already_saved { return Err("本集已在另一窗口建立剪辑草稿，请重新打开剪辑".into()); }
+        }
         let stamp=now();
-        tx.execute("INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at) VALUES(?,?,?,'draft',?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,draft=excluded.draft,status=CASE WHEN edit_projects.draft=excluded.draft AND edit_projects.name=excluded.name THEN edit_projects.status ELSE 'draft' END,updated_at=excluded.updated_at",params![id,name,draft.to_string(),stamp,stamp]).map_err(|e|e.to_string())?;
+        tx.execute("INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at,episode_id) VALUES(?,?,?,'draft',?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,draft=excluded.draft,status=CASE WHEN edit_projects.draft=excluded.draft AND edit_projects.name=excluded.name THEN edit_projects.status ELSE 'draft' END,updated_at=excluded.updated_at",params![id,name,draft.to_string(),stamp,stamp,episode_id]).map_err(|e|e.to_string())?;
         tx.execute("DELETE FROM edit_sources WHERE edit_id=?",[&id]).map_err(|e|e.to_string())?;
         for mid in sources {tx.execute("INSERT INTO edit_sources VALUES(?,?)",params![id,mid]).map_err(|e|e.to_string())?;}
         tx.commit().map_err(|e|e.to_string())?;
     }
-    let mut q=c.prepare("SELECT id,name,draft,status,created_at,updated_at FROM edit_projects ORDER BY CAST(updated_at AS INTEGER) DESC,id").map_err(|e|e.to_string())?;
-    let items=q.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"draft":serde_json::from_str::<Value>(&r.get::<_,String>(2)?).unwrap_or(json!({})),"status":r.get::<_,String>(3)?,"created_at":r.get::<_,String>(4)?,"updated_at":r.get::<_,String>(5)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
+    let mut q=c.prepare("SELECT id,name,draft,status,created_at,updated_at FROM edit_projects WHERE episode_id IS ? ORDER BY CAST(updated_at AS INTEGER) DESC,id").map_err(|e|e.to_string())?;
+    let items=q.query_map([episode_id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"draft":serde_json::from_str::<Value>(&r.get::<_,String>(2)?).unwrap_or(json!({})),"status":r.get::<_,String>(3)?,"created_at":r.get::<_,String>(4)?,"updated_at":r.get::<_,String>(5)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
     let mut result=Vec::new();
     for mut item in items {
         let mut outputs=c.prepare("SELECT media_id FROM edit_outputs WHERE edit_id=? ORDER BY CAST(created_at AS INTEGER) DESC,media_id DESC").map_err(|e|e.to_string())?;
@@ -260,13 +278,21 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
         cmd.arg(&out);
         if let Err(e)=run(&mut cmd){let _=fs::remove_file(&out);return Err(e);}
         let name=format!("{}.{}",v["name"].as_str().filter(|s|!s.trim().is_empty()).unwrap_or("剪辑作品").chars().take(100).collect::<String>(),ext);
-        if let Err(e)=c.execute("INSERT INTO media(name,path,kind,created_at) VALUES(?,?,?,?)",params![name,out.to_string_lossy(),if audio{"audio"}else{"video"},now()]) {let _=fs::remove_file(&out);return Err(e.to_string());}
-        let mid=c.last_insert_rowid();
-        if let Some(id)=v["edit_id"].as_str(){
-            c.execute("INSERT INTO edit_outputs(edit_id,media_id,created_at,request) VALUES(?,?,?,?)",params![id,mid,now(),request]).map_err(|e|e.to_string())?;
-            c.execute("UPDATE edit_projects SET status='exported',updated_at=? WHERE id=?",params![now(),id]).map_err(|e|e.to_string())?;
-        }
-        Ok(media(&c,Some(mid)).unwrap())
+        let saved = (|| {
+            let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+            tx.execute("INSERT INTO media(name,path,kind,created_at) VALUES(?,?,?,?)",
+                params![name,out.to_string_lossy(),if audio{"audio"}else{"video"},now()]).map_err(|e|e.to_string())?;
+            let mid = tx.last_insert_rowid();
+            if let Some(id) = v["edit_id"].as_str() {
+                tx.execute("INSERT INTO edit_outputs(edit_id,media_id,created_at,request) VALUES(?,?,?,?)",params![id,mid,now(),request]).map_err(|e|e.to_string())?;
+                tx.execute("UPDATE edit_projects SET status='exported',updated_at=? WHERE id=?",params![now(),id]).map_err(|e|e.to_string())?;
+            }
+            let item = media(&tx, Some(mid)).ok_or("导出素材不可用")?;
+            tx.commit().map_err(|e|e.to_string())?;
+            Ok(item)
+        })();
+        if saved.is_err() { let _ = fs::remove_file(&out); }
+        saved
     })();
     let _=fs::remove_dir_all(&work);
     if result.is_err(){if let Some(id)=v["edit_id"].as_str(){let _=c.execute("UPDATE edit_projects SET status='failed' WHERE id=?",[id]);}}
@@ -274,6 +300,56 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
 }
 #[cfg(test)] mod tests {
     use super::*;
+    #[test]
+    fn episode_cuts_and_final_video_are_scoped_and_persisted() {
+        let root = std::env::temp_dir().join(format!("episode-cut-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let state = AppState { root: root.clone(), guard: std::sync::Arc::new(Mutex::new(())) };
+        let result = (|| -> Result<(), String> {
+            let project = create_project(&state, &json!({"name":"Episode cut"}))?;
+            let pid = project["id"].as_str().unwrap();
+            let episode = insert_episode(&state, &json!({"project_id":pid,"title":"第一集"}))?["id"].clone();
+            let other = insert_episode(&state, &json!({"project_id":pid,"title":"第二集"}))?["id"].clone();
+            let c = db(&state, pid)?;
+            c.execute_batch("INSERT INTO media(id,name,path,kind,created_at) VALUES
+                (1,'source.mp4','/source.mp4','video','1'),
+                (2,'final.mp4','/final.mp4','video','1'),
+                (3,'audio.wav','/audio.wav','audio','1');").map_err(|e| e.to_string())?;
+            let id = Uuid::new_v4().to_string();
+            let mut cut = json!({"project_id":pid,"id":id,"episode_id":episode,"name":"本集剪辑",
+                "draft":{"clips":[{"media_id":1,"duration":3,"start":0.5,"end":2,"speed":1,"volume":1}]}});
+            projects(&state, &cut, true)?;
+            let draft = projects(&state, &json!({"project_id":pid,"episode_id":episode}), false)?;
+            assert_eq!(draft[0]["draft"]["clips"][0]["start"], 0.5);
+            assert_eq!(projects(&state, &json!({"project_id":pid,"episode_id":other}), false)?, json!([]));
+            assert_eq!(projects(&state, &json!({"project_id":pid}), false)?, json!([]));
+            cut["episode_id"] = other.clone();
+            assert!(projects(&state, &cut, true).is_err());
+            cut["episode_id"] = episode.clone();
+            cut["id"] = json!(Uuid::new_v4().to_string());
+            assert!(projects(&state, &cut, true).is_err());
+
+            let before = snapshot(&state, pid)?;
+            let mut update = json!({"project_id":pid,"id":episode,"title":"第一集","final_video_media_id":3});
+            assert!(update_episode(&state, &update).is_err());
+            update["final_video_media_id"] = json!(2);
+            update_episode(&state, &update)?;
+            update_episode(&state, &json!({"project_id":pid,"id":episode,"title":"第一集修订"}))?;
+            let changes = snapshot_changes(&state, pid, &before["revisions"])?;
+            assert_eq!(changes["episodes"][0]["final_video_media"]["id"], 2);
+            assert!(catalog::trash(&c, 2).is_err());
+            update["final_video_media_id"] = Value::Null;
+            update_episode(&state, &update)?;
+            catalog::trash(&c, 2)?;
+            assert!(catalog::trash(&c, 1).is_err());
+            delete_episode(&state, &json!({"project_id":pid,"id":episode}))?;
+            catalog::trash(&c, 1)?;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result.unwrap();
+    }
+
     #[test] fn audio_extraction_and_trim_save_modes() {
         let root = std::env::temp_dir().join(format!("audio-tools-test-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
@@ -307,7 +383,7 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
             let role = insert_role(&s, &json!({"project_id":pid,"name":"Hero"}))?;
             manage_role_audio(&s, &json!({"project_id":pid,"asset_id":role["id"],"media_id":audio["id"],"name":"低语"}), false)?;
             let c = db(&s, pid)?;
-            c.execute("INSERT INTO edit_projects VALUES('cut','Cut','{}','exported','1','1')", []).unwrap();
+            c.execute("INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at) VALUES('cut','Cut','{}','exported','1','1')", []).unwrap();
             c.execute("INSERT INTO edit_sources VALUES('cut',?)", [audio["id"].as_i64().unwrap()]).unwrap();
             c.execute("INSERT INTO edit_outputs VALUES('cut',?,'1','cached')", [trimmed["id"].as_i64().unwrap()]).unwrap();
             let before = catalog::revisions(&c)?;
@@ -488,9 +564,9 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
             DROP TABLE scene_canvas_sources; DROP TABLE scene_canvases; ALTER TABLE scenes DROP COLUMN prompt; ALTER TABLE scenes DROP COLUMN creation_mode;
             PRAGMA user_version=6;").unwrap();
         migrate(&c).unwrap();migrate(&c).unwrap();
-        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),19);
+        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),20);
         assert_eq!(c.query_row("SELECT content FROM prompts",[],|r|r.get::<_,String>(0)).unwrap(),"保留内容");
-        c.execute("INSERT INTO edit_projects VALUES('cut','剪辑','{}','draft','1','1')",[]).unwrap();
+        c.execute("INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at) VALUES('cut','剪辑','{}','draft','1','1')",[]).unwrap();
         c.execute("INSERT INTO edit_sources VALUES('cut',1)",[]).unwrap();
         assert!(catalog::usages(&c,1).unwrap().iter().any(|u|u["purpose"]=="剪辑素材"));
         assert!(catalog::trash(&c,1).is_err());

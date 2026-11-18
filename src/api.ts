@@ -2,7 +2,7 @@ import { jsonRequest, request, download } from "./transport";
 import { downloadName, releaseFile, selectedFile } from "./platform";
 const resourceFields: Record<string, string[]> = {
   assets: ["name", "description", "enabled", "category", "design_media_id"],
-  episodes: ["title", "description", "cover_media_id", "storyboard"],
+  episodes: ["title", "description", "cover_media_id", "final_video_media_id", "storyboard"],
   scenes: ["title", "description", "episode_id", "shared_prompt", "reference_media_ids", "reference_audio_media_ids", "generation_mode", "generation_options", "clip_ids"],
   clips: ["creation_mode", "prompt", "title", "description", "episode_id", "scene_id", "first_media_id", "last_media_id", "reference_media_id", "generation_options"],
   screenplays: ["title", "content", "format", "episode_id"],

@@ -47,7 +47,8 @@ const assert = require('node:assert/strict');
 
     // Batch submission must resolve legacy data before anyone opens/saves it.
     await page.getByRole('menuitem', { name: '剧集', exact: true }).click();
-    await page.getByRole('button', { name: '生成 / 合并', exact: true }).click();
+    await page.locator('.episode-card').getByRole('button', { name: /^编辑剧集：/ }).click();
+    await page.getByRole('button', { name: '批量生成视频', exact: true }).click();
     await page.getByRole('button', { name: '生成 4 个视频', exact: true }).click();
     await page.waitForFunction(() => window.__qaGenerations.length === 4);
     const requests = await page.evaluate(() => window.__qaGenerations);
@@ -68,7 +69,6 @@ const assert = require('node:assert/strict');
     assert.deepEqual(requests[3].image_media_ids, []);
     await page.getByRole('button', { name: '关闭', exact: true }).click();
 
-    await page.locator('.episode-card').getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByRole('tab', { name: '场景', exact: true }).click();
     await page.getByRole('button', { name: '查看场景「历史 ref2v」', exact: true }).click();
     const openLegacy = () => page.getByRole('button', { name: '编辑片段：历史 ref2v', exact: true }).click();

@@ -61,7 +61,7 @@ const fs = require('node:fs');
   await page.getByText('02 · 图片生成',{exact:true}).click(); await check('image-generator',width); await page.screenshot({path:`/tmp/spielberg-ui/${width}-image-generator.png`});
   await page.getByText('03 · 剧集编排',{exact:true}).click(); await check('sequence',width); await page.screenshot({path:`/tmp/spielberg-ui/${width}-sequence.png`});
   await nav(1);
-  await page.locator('.episode-top').getByRole('button',{name:'编辑',exact:true}).click(); await check('episode-editor',width);
+  await page.locator('.episode-top').getByRole('button',{name:/^编辑剧集：/}).click(); await check('episode-editor',width);
   await page.locator('.arco-modal-close-icon').click();
   await page.locator('.scene-actions').first().getByRole('button',{name:'编辑',exact:true}).click();
   await check('scene-editor',width);
