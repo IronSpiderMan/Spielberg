@@ -1,4 +1,3 @@
-import { ConfirmPopover } from "./components/ConfirmAction";
 import { GenerationSelector } from "./components/generation/GenerationSelector";
 import { ImageModelFields } from "./components/generation/ModelGenerationFields";
 import { modelImageSize, modelRatio, selectionPayload, useGenerationSelection, validateGeneration } from "./generation-channels";
@@ -13,10 +12,8 @@ import { usePromptOptimization } from "./hooks/usePromptOptimization";
 import { AsrStudio } from "./AsrStudio";
 import { TtsStudio } from "./TtsStudio";
 import { VideoStudio } from "./VideoStudio";
-import { sceneGenerationOptions } from "./scene-generation";
-import { localId } from "./id";
 import { Button,Empty,Form,Input,Message,Select,Space,Tabs,Tag } from "@arco-design/web-react";
-import { ArrowDown,ArrowUp,CircleAlert,Image as ImageIcon,ImagePlus,LoaderCircle,Plus,Trash2,Undo2 } from "lucide-react";
+import { CircleAlert,Image as ImageIcon,ImagePlus,LoaderCircle,Undo2 } from "lucide-react";
 import React,{ lazy,startTransition,Suspense,useEffect,useRef,useState } from "react";
 import { defaultGenerationSize, Media,Clip,PlaybackUnit,Snapshot,imageUrl,post } from "./core";
 import { findMentions,promptMentions,resolvePromptReferences } from "./prompt-mentions";
@@ -35,7 +32,7 @@ export function CreationDesk({data,reload,renderSequence,changePage,activeTab,on
   useEffect(()=>{if(activeTab==="sequence")setSequenceVisited(true);},[activeTab]);
   // Keep the current workbench visible until the requested lazy tab is ready.
   const changeTab=(tab:string)=>startTransition(()=>onTabChange(tab));
-  return <section className={`creation-desk${(activeTab==="images"||activeTab==="videos"||activeTab==="tts"||activeTab==="asr")?" images-active":activeTab==="sequence"?" sequence-active":""}`}><div className="section-title page-actions"><div className="page-intro"><h1>工作台</h1><p>从画面构思，到镜头成片。</p></div><div className="workbench-links"><Button type="text" onClick={()=>changePage("assets")}>素材库 <span>{data.media.length}</span></Button><Button type="text" onClick={()=>changePage("tasks")}>查看任务</Button></div></div><Tabs activeTab={activeTab} onChange={changeTab} destroyOnHide={false}><Tabs.TabPane key="images" title="图片生成"><ImageStudio key={imageSource?.id||"default"} data={data} reload={reload} source={imageSource} onUse={onImageUse} initialPrompt={initialPrompt} initialRatio={initialRatio}/></Tabs.TabPane><Tabs.TabPane key="videos" title="视频生成"><VideoStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="tts" title="语音合成"><TtsStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="asr" title="语音识别"><AsrStudio key={data.project.id} data={data}/></Tabs.TabPane><Tabs.TabPane key="sequence" title="剧集编排">{(activeTab==="sequence"||sequenceVisited)&&renderSequence()}</Tabs.TabPane><Tabs.TabPane key="script" title="脚本编排"><ScriptStudio key={data.project.id} data={data} reload={reload} onCreated={()=>changePage("episodes")}/></Tabs.TabPane></Tabs></section>;
+  return <section className={`creation-desk${(activeTab==="images"||activeTab==="videos"||activeTab==="tts"||activeTab==="asr")?" images-active":activeTab==="sequence"?" sequence-active":""}`}><div className="section-title page-actions"><div className="page-intro"><h1>工作台</h1><p>从画面构思，到镜头成片。</p></div><div className="workbench-links"><Button type="text" onClick={()=>changePage("assets")}>素材库 <span>{data.media.length}</span></Button><Button type="text" onClick={()=>changePage("tasks")}>查看任务</Button></div></div><Tabs activeTab={activeTab} onChange={changeTab} destroyOnHide={false}><Tabs.TabPane key="images" title="图片生成"><ImageStudio key={imageSource?.id||"default"} data={data} reload={reload} source={imageSource} onUse={onImageUse} initialPrompt={initialPrompt} initialRatio={initialRatio}/></Tabs.TabPane><Tabs.TabPane key="videos" title="视频生成"><VideoStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="tts" title="语音合成"><TtsStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="asr" title="语音识别"><AsrStudio key={data.project.id} data={data}/></Tabs.TabPane><Tabs.TabPane key="sequence" title="剧集编排">{(activeTab==="sequence"||sequenceVisited)&&renderSequence()}</Tabs.TabPane></Tabs></section>;
 }
 function MaskPainter({source,value,onChange}:{source:Media;value?:string;onChange:(value:string|undefined)=>void}) {
   const canvas=useRef<HTMLCanvasElement>(null),maskCanvas=useRef<HTMLCanvasElement>(null),drawing=useRef(false),origin=useRef<{x:number;y:number}>({x:0,y:0}),points=useRef<{x:number;y:number}[]>([]),[loaded,setLoaded]=useState(false),[tool,setTool]=useState<"rect"|"circle"|"free">("rect");
@@ -209,79 +206,4 @@ export function SequencePreview({units}: {units:PlaybackUnit[]}) {
   if(!units.length) return <Empty description="添加场景后开始编排"/>;
   if(missing) return <Empty description={`还有 ${missing} 项未选择视频，请在下方选择`}/>;
   return <div className="sequence-player"><video ref={player} key={`${signature}:${index}`} src={imageUrl(units[index]?.video_media)} controls autoPlay={playing} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>{if(index<units.length-1){setPlaying(true);setIndex(index+1);}else{setPlaying(false);}}} onError={()=>Message.error("视频无法播放，请检查文件或更换版本")}/><div><span>即时串播 · {index+1} / {units.length} · {units[index]?.title}</span><Button size="mini" onClick={()=>{setIndex(0);setPlaying(true);if(player.current){player.current.currentTime=0;void player.current.play().catch(()=>Message.warning("请点击播放器开始播放"));}}}>从头播放</Button></div></div>;
-}
-type ScriptClip={id:string;clip_id?:number;title?:string;mode:"t2v"|"fl2v"|"i2v";description:string;first:string;last:string;reference:string;references:string[]};
-type ScriptDraft={title:string;clips:ScriptClip[]};
-const blankClip=():ScriptClip=>({id:localId(),mode:"fl2v",description:"",first:"",last:"",reference:"",references:[""]});
-const referenceDescriptions=(script?:{reference?:string;references?:string[]}):string[]=>script?.references??[script?.reference||""];
-const referenceLabel=(index:number)=>`图${["一","二","三","四","五","六","七","八","九","十"][index]||index+1}`;
-const episodeDraft=(episode:Snapshot["episodes"][number]):ScriptDraft=>({title:episode.title,clips:episode.clips.length?episode.clips.map(scene=>({id:localId(),clip_id:scene.id,title:scene.title,mode:sceneGenerationOptions(scene).video_mode,description:scene.description,first:scene.script?.first||"",last:scene.script?.last||"",reference:scene.script?.reference||"",references:referenceDescriptions(scene.script)})):[blankClip()]});
-function ScriptStudio({data,reload,onCreated}: {data:Snapshot;reload:()=>void;onCreated:()=>void}) {
-  const [draft,setDraft]=useState<ScriptDraft>({title:"",clips:[blankClip()]}),[episodeId,setEpisodeId]=useState<number>(),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState("正在读取草稿");
-  const latest=useRef(draft);latest.current=draft;
-  const saveQueue=useRef<Promise<unknown>>(Promise.resolve());
-  const loadVersion=useRef(0);
-  const [loadAttempt,setLoadAttempt]=useState(0);
-  useEffect(()=>{
-    let disposed=false;const version=++loadVersion.current;
-    setLoaded(false);setStatus("正在读取草稿");
-    saveQueue.current.catch(()=>{}).then(()=>post<ScriptDraft|null>("/scripts/load",{project_id:data.project.id,episode_id:episodeId})).then(saved=>{
-      if(disposed||version!==loadVersion.current)return;
-      const episode=data.episodes.find(item=>item.id===episodeId);
-      if(episodeId!==undefined&&!episode)throw new Error("剧集不存在，请重新选择");
-      const next=saved?{...saved,clips:saved.clips.map(scene=>({...scene,references:referenceDescriptions(scene),mode:scene.mode||((scene.reference||scene.references?.some(Boolean))?"i2v":"fl2v")}))}:episode?episodeDraft(episode):{title:"",clips:[blankClip()]};
-      latest.current=next;setDraft(next);setLoaded(true);setStatus(saved?"草稿已读取":episode?"剧集已加载":"新建脚本");
-    }).catch(e=>{if(!disposed)setStatus(`读取失败：${String(e)}`);});
-    return()=>{disposed=true;};
-  },[data.project.id,episodeId,loadAttempt]);
-  const persist=(current:ScriptDraft)=>{
-    const version=loadVersion.current;
-    setStatus("正在保存草稿");
-    const request=saveQueue.current.catch(()=>{}).then(()=>post("/scripts/save",{project_id:data.project.id,episode_id:episodeId,draft:current}));
-    saveQueue.current=request;
-    return request.then(()=>{if(version===loadVersion.current&&latest.current===current)setStatus("草稿已保存");}).catch(e=>{if(version===loadVersion.current)setStatus("保存失败，请重试");throw e;});
-  };
-  const update=(next:ScriptDraft)=>{latest.current=next;setDraft(next);void persist(next).catch(()=>{});};
-  const switchEpisode=async(value:string|number)=>{
-    const next=value==="new"?undefined:Number(value);
-    if(next===episodeId)return;
-    setBusy(true);
-    try{
-      if(loaded)await persist(latest.current);
-      setLoaded(false);setEpisodeId(next);
-    }catch(e){Message.error(`切换前保存草稿失败：${String(e)}`);}finally{setBusy(false);}
-  };
-  const saveDraft=async()=>{setBusy(true);try{await persist(latest.current);}catch(e){Message.error(String(e));}finally{setBusy(false);}};
-  const patch=(id:string,key:keyof ScriptClip,value:string)=>update({...draft,clips:draft.clips.map(s=>s.id===id?{...s,[key]:value}:s)});
-  const patchReferences=(id:string,references:string[])=>update({...draft,clips:draft.clips.map(scene=>scene.id===id?{...scene,references,reference:references[0]||""}:scene)});
-  const move=(i:number,d:number)=>{const clips=[...draft.clips];[clips[i],clips[i+d]]=[clips[i+d],clips[i]];update({...draft,clips});};
-  const publish=async()=>{
-    if(!draft.title.trim()||!draft.clips.length||draft.clips.some(s=>!s.description.trim()))return Message.warning("请填写剧集标题及每个片段的描述");
-    setBusy(true);
-    try{
-      await saveQueue.current.catch(()=>{});
-      const result=await post<{draft?:ScriptDraft}>("/scripts/publish",{project_id:data.project.id,episode_id:episodeId,draft});
-      if(result.draft){latest.current=result.draft;setDraft(result.draft);}
-      setStatus(episodeId===undefined?"剧集已创建":"修改已保存");
-      Message.success(episodeId===undefined?"已根据脚本创建剧集，可继续生成图片与视频":"剧集脚本已更新");
-      await reload();onCreated();
-    }catch(e){Message.error(String(e));}finally{setBusy(false);}
-  };
-  return <div className="script-studio">
-    <div className="script-toolbar"><div><h2>先写故事，再制作镜头</h2><p className="helper">草稿自动保存。选择已有剧集可继续编辑，确认后保存到剧集。</p></div><Space><Tag><span role="status" aria-live="polite">{status}</span></Tag>{!loaded&&status.startsWith("读取失败")&&<Button onClick={()=>setLoadAttempt(n=>n+1)}>重试读取</Button>}<Button disabled={!loaded} loading={busy} onClick={saveDraft}>保存草稿</Button><Button type="primary" disabled={!loaded} loading={busy} onClick={publish}>{episodeId===undefined?"确定脚本，创建剧集":"保存修改到剧集"}</Button></Space></div>
-    <Form layout="vertical" className="script-episode-picker"><Form.Item label="编辑剧集"><Select aria-label="选择编辑剧集" showSearch disabled={busy||(!loaded&&!status.startsWith("读取失败"))} value={episodeId??"new"} onChange={value=>void switchEpisode(value)} options={[{value:"new",label:"＋ 新建剧集"},...data.episodes.map(episode=>({value:episode.id,label:episode.title}))]}/><p className="helper">{episodeId===undefined?"创建新的剧集脚本。":"修改原剧集的标题、片段和帧描述；保留已有片段的图片与视频。"}</p></Form.Item></Form>
-    <fieldset disabled={!loaded||busy}><Form layout="vertical" disabled={!loaded||busy}><Form.Item label="剧集标题" required><Input value={draft.title} onChange={title=>update({...draft,title})} placeholder="为这一集命名"/></Form.Item>
-    {draft.clips.map((scene,i)=><article className="script-scene" key={scene.id}>
-      <div className="script-scene-head"><b>CLIP {String(i+1).padStart(3,"0")}</b><Space><Button aria-label="上移片段" size="mini" disabled={!i||busy} onClick={()=>move(i,-1)} icon={<ArrowUp size={14}/>}/><Button aria-label="下移片段" size="mini" disabled={i===draft.clips.length-1||busy} onClick={()=>move(i,1)} icon={<ArrowDown size={14}/>}/><Button size="mini" onClick={()=>update({...draft,clips:[...draft.clips,{...scene,id:localId(),clip_id:undefined,title:undefined}]})}>复制</Button><ConfirmPopover title="删除此脚本片段？" okText="删除片段" content={scene.clip_id?"保存修改后，该片段会从剧集中移除，素材文件仍保留在素材库。":"该片段将从当前脚本草稿中移除，保存修改后生效。"} onOk={()=>update({...draft,clips:draft.clips.filter(s=>s.id!==scene.id)})}><Button aria-label="删除脚本片段" size="mini" status="danger" icon={<Trash2 size={14}/>}/></ConfirmPopover></Space></div>
-      <Form.Item label="片段描述" required><PromptInput disabled={!loaded||busy} value={scene.description} onChange={v=>patch(scene.id,"description",v)} roles={data.assets} placeholder="描述片段中的动作、环境和镜头运动（必填）"/></Form.Item>
-      <Tabs className="script-mode-tabs" activeTab={scene.mode} onChange={mode=>patch(scene.id,"mode",mode)}>
-        <Tabs.TabPane key="t2v" title="文生视频" disabled={!loaded||busy}><p className="helper">使用片段描述生成视频，不传入参考素材。</p></Tabs.TabPane><Tabs.TabPane key="fl2v" title="首尾帧" disabled={!loaded||busy}><div className="script-frames script-frames-pair">{([['first','首帧描述'],['last','尾帧描述']] as const).map(([key,label])=><Form.Item key={key} label={`${label} · 选填`}><PromptInput disabled={!loaded||busy} value={scene[key]} onChange={v=>patch(scene.id,key,v)} roles={data.assets}/></Form.Item>)}</div></Tabs.TabPane>
-        <Tabs.TabPane key="i2v" title="全能参考" disabled={!loaded||busy}><div className="script-frames script-frames-reference">
-          {scene.references.map((value,index)=><div className="script-reference-description" key={index}><div className="script-reference-description-head"><b>{referenceLabel(index)}的描述 · 选填</b><Button aria-label={`删除${referenceLabel(index)}描述`} size="mini" disabled={!loaded||busy} icon={<Trash2 size={14}/>} onClick={()=>patchReferences(scene.id,scene.references.filter((_,i)=>i!==index))}/></div><PromptInput disabled={!loaded||busy} value={value} onChange={v=>patchReferences(scene.id,scene.references.map((text,i)=>i===index?v:text))} roles={data.assets} placeholder={`描述${referenceLabel(index)}的画面，输入 @ 引用资产`}/></div>)}
-          <Button className="script-reference-add" long disabled={!loaded||busy} icon={<Plus size={16}/>} onClick={()=>patchReferences(scene.id,[...scene.references,""])}>添加{referenceLabel(scene.references.length)}描述</Button>
-        </div></Tabs.TabPane>
-      </Tabs>
-    </article>)}
-    <Button long disabled={!loaded||busy} icon={<Plus size={16}/>} onClick={()=>update({...draft,clips:[...draft.clips,blankClip()]})}>添加片段</Button></Form></fieldset>
-  </div>;
 }

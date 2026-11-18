@@ -20,7 +20,7 @@
 .arco-btn { max-width: 100%; }
 .arco-select, .arco-input-wrapper, .arco-textarea-wrapper { max-width: 100%; min-width: 0; }
 .creation-split, .two-col, .scene-video-layout { min-width: 0; }
-.creation-panel, .scene-image-field, .scene-form-card, .script-scene { min-width: 0; }
+.creation-panel, .scene-image-field, .scene-form-card { min-width: 0; }
 .creation-panel .arco-form-item:last-child, .scene-form-card .arco-form-item:last-child { margin-bottom: 0; }
 .episode-card { margin-bottom: 0; }
 .episode-top { gap: 12px; }
@@ -54,8 +54,6 @@
 .asset-toolbar { flex-wrap: wrap; }
 .asset-toolbar > .arco-input-search { flex: 1 1 180px; }
 .library-grid, .project-grid { grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); }
-.script-toolbar > .arco-space { row-gap: 8px !important; }
-.script-scene-head { gap: 12px; flex-wrap: wrap; }
 .cut-preview .arco-empty { color: #bdc9dc; padding: 28px; }
 .cut-row { grid-template-columns: 64px 120px minmax(0, 1fr) minmax(170px, 230px); gap: 16px; }
 .cut-row .scene-thumb { width: 120px; }
@@ -104,7 +102,6 @@
   .creation-split { grid-template-columns: 1fr; }
   .scene-image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scene-image-field:last-child { grid-column: 1 / -1; }
-  .script-frames { grid-template-columns: 1fr; }
   .cut-row { grid-template-columns: 48px 100px minmax(0, 1fr); }
   .cut-row .scene-thumb { width: 100px; }
   .cut-workspace { grid-template-columns: minmax(0, 1fr); }
@@ -117,7 +114,7 @@
   .scene-image-grid, .generation-options,
   .role-grid, .prompt-grid, .video-library { grid-template-columns: minmax(0, 1fr); }
   .scene-image-field:last-child { grid-column: auto; }
-  .creation-panel, .script-scene { padding: 16px; }
+  .creation-panel { padding: 16px; }
   .image-result { min-height: 260px; }
   .scene-row { grid-template-columns: 22px 72px minmax(0, 1fr); gap: 8px; }
   .scene-row .scene-thumb { width: 72px; height: 52px; }

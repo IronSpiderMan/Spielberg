@@ -149,7 +149,7 @@
 .arco-tabs-header-title-text { font-size: 13px; font-weight: 500; }
 .arco-tabs-header-title-active { color: var(--ui-primary); }
 .arco-tabs-header-ink { background: var(--ui-primary); height: 2px; }
-.arco-card, .scene-form-card, .scene-image-field, .scene-video-panel, .creation-panel, .script-scene { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel) !important; box-shadow: none; }
+.arco-card, .scene-form-card, .scene-image-field, .scene-video-panel, .creation-panel { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel) !important; box-shadow: none; }
 .arco-card-body { padding: 20px; }
 .arco-card-hoverable:hover { box-shadow: none; border-color: color-mix(in srgb, var(--ui-primary) 30%, var(--ui-border)); }
 .arco-card-header { border-color: var(--ui-border); }
@@ -169,16 +169,6 @@
 .summary-progress progress::-webkit-progress-value { background: var(--ui-primary); border-radius: 2px; }
 .summary-progress progress::-moz-progress-bar { background: var(--ui-primary); }
 .creation-desk > .arco-tabs > .arco-tabs-content { padding-top: 24px; }
-.script-toolbar { margin-bottom: 24px; gap: 12px; }
-.script-toolbar h2 { margin-bottom: 4px; }
-.script-toolbar p { margin: 4px 0 0; }
-.script-toolbar .arco-tag { color: var(--ui-muted); background: transparent; padding: 0; }
-.script-studio > fieldset > .arco-form > .arco-form-item:first-child { max-width: 560px; }
-.script-scene { padding: 24px; margin-bottom: 16px; }
-.script-scene-head { margin: -24px -24px 20px; padding: 12px 24px; background: var(--ui-subtle); border-bottom: 1px solid var(--ui-border); border-radius: 8px 8px 0 0; align-items: center; }
-.script-scene-head b { font-size: 11px; letter-spacing: 1px; color: var(--ui-secondary-text); font-variant-numeric: tabular-nums; }
-.script-frames { border-top: 1px solid var(--ui-border); padding-top: 20px; gap: 16px; }
-.script-frames .arco-form-item { margin: 0; }
 .prompt-editor { background: var(--ui-surface); border-color: var(--studio-control-border); border-radius: var(--ui-radius-control); }
 .prompt-editor:focus-within { border-color: var(--ui-primary); box-shadow: var(--ui-focus-ring); }
 .prompt-editor textarea, .prompt-backdrop { font-family: inherit; font-size: 13px; line-height: 1.8; }
@@ -312,8 +302,6 @@ button:focus-visible, [role=button]:focus-visible, video:focus-visible, .arco-me
   .project-summary { grid-template-columns: repeat(2, 1fr); }
   .project-summary > div:nth-child(2) { border: 0; }
   .project-summary dd span { display: inline; margin-left: 6px; }
-  .script-scene { padding: 16px; }
-  .script-scene-head { margin: -16px -16px 16px; padding: 12px 16px; }
   .creation-panel { padding: 16px; }
   .welcome-card { padding: 12px; }
   .welcome-card h1 { font-size: 26px; }
@@ -343,7 +331,6 @@ input.arco-input:disabled, textarea.arco-textarea:disabled, .arco-input-inner-wr
 .scene-actions .arco-btn-status-danger:not(.arco-btn-disabled):hover { background: #fff0f0; }
 @media (max-width: 600px) {
   .project-summary { padding: 16px 0; margin-bottom: 8px; }
-  .script-toolbar { margin-bottom: 20px; }
 }
 .arco-empty-description { color: var(--ui-muted); }
 .cut-preview .arco-empty-description { color: #b9b9af; }
@@ -424,13 +411,13 @@ html[data-theme="dark"] .crumb, html[data-theme="dark"] .subtle { color: var(--u
 html[data-theme="dark"] .side .project-switch, html[data-theme="dark"] .app .topbar,
 html[data-theme="dark"] .arco-card, html[data-theme="dark"] .scene-form-card,
 html[data-theme="dark"] .scene-image-field, html[data-theme="dark"] .scene-video-panel,
-html[data-theme="dark"] .creation-panel, html[data-theme="dark"] .script-scene,
+html[data-theme="dark"] .creation-panel,
 html[data-theme="dark"] .timeline, html[data-theme="dark"] .preview,
 html[data-theme="dark"] .setting-block { background: var(--ui-surface) !important; border-color: var(--ui-border) !important; color: var(--ui-text); }
 html[data-theme="dark"] .arco-modal, html[data-theme="dark"] .arco-drawer-content,
 html[data-theme="dark"] .arco-select-popup, html[data-theme="dark"] .arco-trigger-popup { background: var(--ui-surface); color: var(--ui-text); }
 html[data-theme="dark"] .arco-modal-footer, html[data-theme="dark"] .arco-drawer-footer,
-html[data-theme="dark"] .script-scene-head, html[data-theme="dark"] .connection-help { background: var(--ui-subtle) !important; border-color: var(--ui-border); }
+html[data-theme="dark"] .connection-help { background: var(--ui-subtle) !important; border-color: var(--ui-border); }
 html[data-theme="dark"] .arco-input-wrapper, html[data-theme="dark"] .arco-textarea-wrapper,
 html[data-theme="dark"] .arco-select-view, html[data-theme="dark"] .prompt-editor { background: var(--ui-bg); border-color: var(--studio-control-border); color: var(--ui-text); }
 html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] .arco-input,
@@ -474,7 +461,6 @@ html[data-theme="dark"] textarea.arco-textarea::placeholder {
 /* Feature styles include a number of intentionally light surfaces. Re-map
    those surfaces here so every workspace page follows the active theme. */
 html[data-theme="dark"] .creation-panel,
-html[data-theme="dark"] .script-scene,
 html[data-theme="dark"] .library-card,
 html[data-theme="dark"] .sequence-flow > span,
 html[data-theme="dark"] .scene-form-card,
@@ -526,7 +512,6 @@ html[data-theme="dark"] .sequence-flow .ready,
 html[data-theme="dark"] .sequence-flow .sequence-result,
 html[data-theme="dark"] .episode-number,
 html[data-theme="dark"] .connection-help,
-html[data-theme="dark"] .script-scene-head,
 html[data-theme="dark"] .arco-modal-footer,
 html[data-theme="dark"] .arco-drawer-footer {
   background: var(--ui-subtle) !important;
