@@ -463,7 +463,7 @@ function App() {
             </div>
             {sceneImageFlow && <div className="scene-image-workbench">
               <div className="scene-editor-heading"><div className="scene-editor-heading-title"><Button type="text" onClick={() => setClipImageFlow(null)}>← 返回片段编辑</Button></div></div>
-              <CreationDesk data={data} reload={refresh} activeTab="images" onTabChange={setStudioTab} changePage={navigate} editClip={() => {}} renderSequence={() => null}
+              <CreationDesk data={data} reload={refresh} activeTab="images" onTabChange={setStudioTab} editClip={() => {}} renderSequence={() => null}
                 initialPrompt={sceneEditing.scene.script?.[sceneImageFlow.key] || sceneEditing.scene.description}
                 initialRatio={sceneEditing.scene.generation_options?.aspect_ratio || "16:9"}
                 onImageUse={media => { void refresh().then(() => setClipImageFlow(current => current ? { ...current, media } : current)).catch(e => Message.error(String(e))); }} />
@@ -480,7 +480,6 @@ function App() {
                     onFocusedSceneChange={setFocusedScene} onOpenAgent={openEditorAgent} />}
                   data={data}
                   reload={refresh}
-                  changePage={navigate}
                   imageSource={imageSource}
                   editClip={(scene) =>
                     setClipEditing({ scene, isNew: false })
