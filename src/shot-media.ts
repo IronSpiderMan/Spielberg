@@ -17,10 +17,11 @@ export function buildShotMediaCatalog(assets: Snapshot["assets"], projectMedia: 
   const byPath = new Map([...byId.values()].map(media => [media.path, media]));
   const options = new Map<string, Option>();
   const preferred = new Map<number, Option>();
-  const add = (media: Media, name: string, fullName: string) => {
+  const legacyLabels = new Map<string, string>();
+  const add = (media: Media, name: string, fullName: string, sourceName = media.name) => {
     if (media.kind !== "image") return;
     const value = `@${name}#${media.id}`;
-    const option = { value, label: "@" + name, media, searchText: `${name} ${fullName} ${media.name}`.toLowerCase() };
+    const option = { value, label: "@" + name, media, searchText: `${name} ${fullName} ${sourceName}`.toLowerCase() };
     options.set(value, option);
     if (!preferred.has(media.id)) preferred.set(media.id, option);
   };
@@ -28,7 +29,10 @@ export function buildShotMediaCatalog(assets: Snapshot["assets"], projectMedia: 
     if (asset.enabled === false) continue;
     for (const linked of asset.images) {
       const media = byId.get(linked.id) || linked;
-      add(media, `${segment(asset.name)}.${basename(media.name)}`, `${segment(asset.name)}.${segment(media.name)}`);
+      const assetName = segment(asset.name);
+      const name = `${assetName}.${basename(linked.name)}`;
+      add({ ...media, name: linked.name }, name, `${assetName}.${segment(linked.name)}`, media.name);
+      if (linked.name !== media.name) legacyLabels.set(`@${assetName}.${basename(media.name)}#${media.id}`, `@${name}`);
     }
   }
   for (const media of projectMedia) {
@@ -40,7 +44,7 @@ export function buildShotMediaCatalog(assets: Snapshot["assets"], projectMedia: 
     if (previous) previous.duplicate = option.duplicate = true;
     else labels.set(option.label, option);
   }
-  return { byId, byPath, preferred, labels, options: [...options.values()] };
+  return { byId, byPath, preferred, labels, legacyLabels, byValue: options, options: [...options.values()] };
 }
 
 export function resolveShotImage(reference: string, catalog: ReturnType<typeof buildShotMediaCatalog>) {
@@ -50,6 +54,8 @@ export function resolveShotImage(reference: string, catalog: ReturnType<typeof b
     : catalog.byPath.get(reference) || (/^[1-9][0-9]*$/.test(reference) ? catalog.byId.get(Number(reference)) : undefined);
   if (media) {
     if (media.kind !== "image") return undefined;
+    const label = catalog.byValue.get(reference)?.label ?? catalog.legacyLabels.get(reference);
+    if (label) return { media, label };
     const preferred = catalog.preferred.get(media.id)?.label || "@" + libraryName(basename(media.name));
     return { media, label: match && match[1].includes(".") && match[1] !== "@" + basename(media.name) ? match[1] : preferred };
   }
