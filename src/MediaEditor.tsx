@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Button, Collapse, Input, InputNumber, Message, Modal, Radio, Select } from "@arco-design/web-react";
+import { createPortal } from "react-dom";
+import { Button, Collapse, Input, InputNumber, Message, Modal, Radio, Select, Tag } from "@arco-design/web-react";
 import { Download, Plus, Scissors, Trash2, ArrowLeft, ArrowRight, Music, Film, Play, Pause, Undo2, Redo2, Search, Check, Save, SkipBack, SkipForward, GripVertical } from "lucide-react";
 import { Episode, Media, Snapshot, fileUrl, post } from "./core";
 import { uploadMedia } from "./api";
@@ -39,10 +40,11 @@ type EpisodeCutProps = {
   episode: Episode;
   reload: () => Promise<void>;
   active: boolean;
+  toolbar: HTMLDivElement | null;
   onStatus: (dirty: boolean, busy: boolean) => void;
 };
 
-export function EpisodeCutEditor({data, episode, reload, active, onStatus}: EpisodeCutProps) {
+export function EpisodeCutEditor({data, episode, reload, active, toolbar, onStatus}: EpisodeCutProps) {
   const [project, setProject] = useState<EditProject>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -62,7 +64,7 @@ export function EpisodeCutEditor({data, episode, reload, active, onStatus}: Epis
   }, [projectId, episodeId, attempt]);
   if (error) return <div className="me-project-loading" role="alert">{error} <Button onClick={() => { setError(""); setAttempt(value => value + 1); }}>重试</Button></div>;
   if (!project) return <div className="me-project-loading" role="status">正在加载本集剪辑…</div>;
-  return <EditWorkspace data={data} reload={reload} project={project} episodeScope={episode} active={active} onStatus={onStatus}/>;
+  return <EditWorkspace data={data} reload={reload} project={project} episodeScope={episode} active={active} toolbar={toolbar} onStatus={onStatus}/>;
 }
 
 export default function MediaEditor({data,reload}:{data:Snapshot;reload:()=>Promise<void>}) {
@@ -130,13 +132,14 @@ function episodeAssets(episode: Episode, media: Media[]) {
   });
 }
 
-function EditWorkspace({data,reload,project,back,episodeScope,active:visible=true,onStatus}:{
+function EditWorkspace({data,reload,project,back,episodeScope,active:visible=true,toolbar,onStatus}:{
   data: Snapshot;
   reload: () => Promise<void>;
   project: EditProject;
   back?: () => Promise<void>;
   episodeScope?: Episode;
   active?: boolean;
+  toolbar?: EpisodeCutProps["toolbar"];
   onStatus?: EpisodeCutProps["onStatus"];
 }) {
   const [clips,setClips]=useState<Clip[]>(()=>project.draft.clips.map(c=>{
@@ -414,12 +417,25 @@ function EditWorkspace({data,reload,project,back,episodeScope,active:visible=tru
       </span>)}</div>
     </Collapse.Item>
   </Collapse>;
+  const hasSavedDraft=lastSaved.current!==null;
+  const saveState=storageError?"保存失败，请重试":saving?"正在保存…":dirty?"有未保存的修改":!hasSavedDraft?"尚未保存草稿":"已保存";
+  const actions=<>
+    <Button loading={saving} disabled={locked||interacting||!name.trim()} icon={<Save size={16}/>} onClick={()=>void save().catch(e=>Message.error(String(e)))}>保存草稿</Button>
+    <Input aria-label="作品名称" placeholder="作品名称" value={name} maxLength={100} disabled={locked} onChange={setName}/>
+    {!scopeId && <Select className="me-export-format" aria-label="导出格式" value={format} disabled={locked}
+      options={[{value: "mp4", label: "MP4 视频"}, {value: "mp3", label: "MP3 音频"}]}
+      onChange={value => { setPlaying(false); setFormat(value); }}/>}
+    <Button type="primary" icon={<Download size={16}/>} loading={exporting} disabled={!canRender||busy||interacting||!name.trim()} onClick={()=>void render()}>
+      {scopeId ? "导出并设为成片" : "导出作品"}
+    </Button>
+  </>;
   return <div className="media-editor me-workbench" ref={editor} tabIndex={0} aria-label="音视频剪辑工作区" onKeyDown={event=>{
-    if(!event.currentTarget.contains(event.target as Node)||event.defaultPrevented||event.nativeEvent.isComposing||preview)return;
     const target=event.target as HTMLElement;
+    const inWorkspace=event.currentTarget.contains(target);
+    if((!inWorkspace&&!toolbar?.contains(target))||event.defaultPrevented||event.nativeEvent.isComposing||preview)return;
     const modifier=event.metaKey||event.ctrlKey,key=event.key.toLowerCase();
     if(modifier&&key==="s"){event.preventDefault();if(!locked&&!interacting)void save().catch(e=>Message.error(String(e)));return;}
-    if(target.closest('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="slider"]'))return;
+    if(!inWorkspace||target.closest('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="slider"]'))return;
     if(locked||interacting)return;
     if(modifier&&key==="z"){event.preventDefault();event.shiftKey?redo():undo();}
     else if(modifier&&key==="y"){event.preventDefault();redo();}
@@ -431,27 +447,21 @@ function EditWorkspace({data,reload,project,back,episodeScope,active:visible=tru
       else if(event.key==="Home"||event.key==="End"){event.preventDefault();seek(event.key==="Home"?0:total);}
     }
   }}>
-    <header className="me-header">
+    {scopeId ? visible && toolbar && createPortal(<>
+      <Tag role="status" color={storageError?"red":saving?"gray":dirty?"orange":hasSavedDraft?"green":"gray"}>{saveState}</Tag>
+      {actions}
+    </>,toolbar) : <header className="me-header">
       <div className="me-header-title">
         {back && <Button aria-label="返回剪辑项目" disabled={locked||interacting} icon={<ArrowLeft size={16}/>} onClick={leave}/>}
         <div>
-          {!scopeId && <h2>{name||project.name}</h2>}
+          <h2>{name||project.name}</h2>
           <span role="status" className={`me-save-state${storageError?" is-error":saving?" is-saving":dirty?" is-dirty":""}`}><Check size={12}/>
-            {storageError?"保存失败，请重试":saving?"正在保存…":dirty?"有未保存的修改":scopeId&&!lastSaved.current?"尚未保存草稿":"已保存"}
+            {saveState}
           </span>
         </div>
       </div>
-      <div className="me-actions">
-        <Button loading={saving} disabled={locked||interacting||!name.trim()} icon={<Save size={14}/>} onClick={()=>void save().catch(e=>Message.error(String(e)))}>保存草稿</Button>
-        <Input aria-label="作品名称" placeholder="作品名称" value={name} maxLength={100} disabled={locked} onChange={setName}/>
-        {!scopeId && <Select className="me-export-format" aria-label="导出格式" value={format} disabled={locked}
-          options={[{value: "mp4", label: "MP4 视频"}, {value: "mp3", label: "MP3 音频"}]}
-          onChange={value => { setPlaying(false); setFormat(value); }}/>}
-        <Button type="primary" icon={<Download size={16}/>} loading={exporting} disabled={!canRender||busy||interacting||!name.trim()} onClick={()=>void render()}>
-          {scopeId ? "导出并设为成片" : "导出作品"}
-        </Button>
-      </div>
-    </header>
+      <div className="me-actions">{actions}</div>
+    </header>}
     {exporting&&<div className="me-notice" role="status">正在导出作品… 完成后自动保存到素材库，请保持页面打开。</div>}
     {storageError&&<div className="me-notice" role="alert">草稿保存失败，修改仍保留在当前页面。<Button onClick={()=>void save().catch(e=>Message.error(String(e)))}>重试保存</Button></div>}
     {!scopeId && result && <div className="me-notice">已生成：{result.name}<Button onClick={()=>download(`/api/v1/projects/${encodeURIComponent(data.project.id)}/media/${result.id}/content?download=1`,result.name)}>下载文件</Button></div>}

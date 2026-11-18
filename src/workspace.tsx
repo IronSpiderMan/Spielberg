@@ -817,6 +817,7 @@ function EpisodeEditor({
   const [generatingBoard,setGeneratingBoard] = useState(false);
   const [finalVideoBusy, setFinalVideoBusy] = useState(false);
   const [cutVisited, setCutVisited] = useState(false);
+  const [cutToolbar, setCutToolbar] = useState<HTMLDivElement | null>(null);
   const [cutStatus, setCutStatus] = useState({dirty: false, busy: false});
   const onCutStatus = useCallback((dirty: boolean, busy: boolean) =>
     setCutStatus(current => current.dirty === dirty && current.busy === busy ? current : {dirty, busy}), []);
@@ -1107,9 +1108,10 @@ function EpisodeEditor({
     }}>返回场景列表</Button>;
   return (
     <section className="episode-editor-page">
-      <div className="section-title episode-editor-toolbar" hidden={editingSceneDetail}>
+      <div className={`section-title episode-editor-toolbar${view === "cut" ? " is-cut" : ""}`} hidden={editingSceneDetail}>
         <div className="episode-editor-heading"><Button icon={<ArrowLeft size={16}/>} disabled={editorLocked} onClick={close}>返回</Button><h1 title={title}>{title || "未命名剧集"}</h1></div>
-        {(view !== "cut" || dirty) && <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>保存</Button></Space>}
+        {(view !== "cut" || dirty) && <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>{view === "cut" ? "保存剧集" : "保存"}</Button></Space>}
+        {view === "cut" && <div className="episode-editor-cut-slot" ref={setCutToolbar}/>}
       </div>
       <div className="episode-editor-navigation" hidden={editingSceneDetail}>
         <div className="episode-editor-tabs" role="tablist" aria-label="剧集工作区">
@@ -1127,7 +1129,7 @@ function EpisodeEditor({
       <div id="episode-cut-panel" className="episode-cut-pane" role="tabpanel" aria-labelledby="episode-cut-tab" hidden={view !== "cut"}>
         {cutVisited && currentEpisode && <React.Suspense fallback={<div role="status">正在加载剪辑…</div>}>
           <EpisodeCutEditor key={`${project.id}-${currentEpisode.id}`} data={data} episode={currentEpisode}
-            active={view === "cut"} reload={async () => { await reload(); }} onStatus={onCutStatus}/>
+            active={view === "cut"} toolbar={cutToolbar} reload={async () => { await reload(); }} onStatus={onCutStatus}/>
         </React.Suspense>}
       </div>
       <div className="episode-scene-browser" hidden={view !== "scenes"}>
