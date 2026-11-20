@@ -148,11 +148,13 @@ export function Studio({
     [merging, setMerging] = useState(false),
     [saving, setSaving] = useState(false);
   const units = episode?.playback_units || [];
-  const ready = units.filter(unit => unit.video_media_id).length;
+  const playableUnits = units.filter(unit => unit.video_media);
+  const ready = playableUnits.length;
   const [initialSceneId, setInitialSceneId] = useState<number>();
   const signature = JSON.stringify([
+    data.project.id,
     episode?.id,
-    units.map(unit => [unit.kind, unit.id, unit.video_media_id]),
+    units.map(unit => [unit.kind, unit.id, unit.video_media?.id]),
   ]);
   useEffect(() => setMerged(null), [signature]);
   const move = async (index: number, offset: number) => {
@@ -226,12 +228,6 @@ export function Studio({
             </Select.Option>
           ))}
         </Select>
-        <Button
-          disabled={!episode || merging}
-          onClick={() => setEditing(episode)}
-        >
-          编辑剧集
-        </Button>
         <span>
           {ready} / {units.length} 项已选视频
         </span>
@@ -256,7 +252,7 @@ export function Studio({
             onError={() => Message.error("无法播放合并视频，请检查本地文件")}
           />
         ) : (
-          <SequencePreview units={units} />
+          <SequencePreview key={signature} units={playableUnits} skippedCount={units.length - ready} />
         )}
       </div>
       <div className="cut-arrangement">
