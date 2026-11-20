@@ -23,6 +23,7 @@ mod asset_relations;
 #[cfg(test)]
 mod asset_schema_tests;
 mod project_backup;
+mod project_deletion;
 mod app_settings;
 mod thumbnails;
 mod svg;
@@ -49,7 +50,11 @@ fn save_registry(s: &AppState, projects: &[Value]) -> Result<(), String> {
     if result.is_err() { let _ = fs::remove_file(&temporary); }
     result.map_err(|e| e.to_string())
 }
-fn project(s:&AppState,id:&str)->Result<Value,String>{registry(s)?.into_iter().find(|x|x["id"]==id).ok_or("项目不存在".into())}
+fn project(s: &AppState, id: &str) -> Result<Value, String> {
+    let project = registry(s)?.into_iter().find(|item| item["id"] == id).ok_or("项目不存在")?;
+    project_deletion::require_available(&project)?;
+    Ok(project)
+}
 fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,20) }
 fn migrate_to(c:&Connection,target:i64)->Result<(),String>{
  c.execute_batch("PRAGMA foreign_keys=ON;").map_err(|e|e.to_string())?;
@@ -154,7 +159,17 @@ CREATE INDEX IF NOT EXISTS background_jobs_status_order ON background_jobs(statu
 CREATE TABLE IF NOT EXISTS scene_scripts(scene_id INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS scene_options(scene_id INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,value TEXT NOT NULL);
 INSERT OR IGNORE INTO scene_videos SELECT id,video_media_id FROM scenes WHERE video_media_id IS NOT NULL;").map_err(|e|e.to_string())?;let _=c.execute("ALTER TABLE background_jobs ADD COLUMN resume_json TEXT",[]);let _=c.execute("ALTER TABLE background_jobs ADD COLUMN request_json TEXT",[]);catalog::install(c)?;c.execute_batch("ALTER TABLE episodes ADD COLUMN storyboard TEXT NOT NULL DEFAULT 'null'; PRAGMA user_version=4").map_err(|e|e.to_string())?;screenplays::install(c)?;screenplays::install_format(c)?;migrate_to(c,target)}
-fn db(s:&AppState,id:&str)->Result<Connection,String>{let p=project(s,id)?["path"].as_str().ok_or("无效项目路径")?.to_string();let c=storage::open_database(Path::new(&p)).map_err(|e|e.to_string())?;c.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e|e.to_string())?;migrate(&c)?;Ok(c)}
+fn db(s: &AppState, id: &str) -> Result<Connection, String> {
+    let project = project(s, id)?;
+    let path = project["path"].as_str().ok_or("无效项目路径")?;
+    project_database(Path::new(path))
+}
+fn project_database(path: &Path) -> Result<Connection, String> {
+    let connection = storage::open_database(path).map_err(|e| e.to_string())?;
+    connection.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    migrate(&connection)?;
+    Ok(connection)
+}
 fn strv(v:&Value,k:&str)->Result<String,String>{v.get(k).and_then(Value::as_str).map(str::to_string).ok_or(format!("缺少字段 {k}"))}
 fn intv(v:&Value,k:&str)->Result<i64,String>{v.get(k).and_then(Value::as_i64).ok_or(format!("缺少字段 {k}"))}
 fn opti(v:&Value,k:&str)->Option<i64>{v.get(k).and_then(Value::as_i64)}
@@ -345,11 +360,10 @@ fn open_project(s: &AppState, v: &Value) -> Result<Value, String> {
     if !path.is_dir() { return Err("请选择有效的项目文件夹".into()); }
     if path.join("manifest.json").is_file() { return Err("这是备份文件夹，请使用「从备份恢复」".into()); }
     if !storage::is_project(&path) { return Err("此文件夹不包含 Spielberg 项目数据库".into()); }
-    fs::create_dir_all(path.join("assets")).map_err(|e| e.to_string())?;
-    migrate(&storage::open_database(&path).map_err(|e| e.to_string())?)?;
     let mut all = registry(s)?;
     let registered_path = path.to_string_lossy();
     let canonical = path.canonicalize().ok();
+    project_deletion::require_not_staged(&all, &path, canonical.as_deref())?;
     let existing = all.iter().find(|item| {
         item["path"].as_str().is_some_and(|stored| {
             stored == registered_path || canonical.as_ref().is_some_and(|current| {
@@ -357,6 +371,11 @@ fn open_project(s: &AppState, v: &Value) -> Result<Value, String> {
             })
         })
     });
+    if let Some(project) = existing {
+        project_deletion::require_available(project)?;
+    }
+    fs::create_dir_all(path.join("assets")).map_err(|e| e.to_string())?;
+    migrate(&storage::open_database(&path).map_err(|e| e.to_string())?)?;
     let project = if let Some(project) = existing {
         project.clone()
     } else {

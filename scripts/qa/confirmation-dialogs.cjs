@@ -20,6 +20,7 @@ const path = require('node:path');
         {id: 'outline', title: '故事总纲', content: '# 第一章\n一场雨夜中的重逢。'},
         {id: 'long', title: '世界观与人物关系'.repeat(14), content: '# 长名称测试'},
       ]};
+      const projects = [project, {id: 'qa-recent', name: '最近项目测试', path: '/fixture/recent', updated_at: '1'}];
       const image = {id: 1, name: '角色参考图.png', kind: 'image', path: '/spielberg-logo-s.png', created_at: '1', usage_count: 0};
       const data = {project, assets: [{id: 1, name: '林舟', description: '雨夜里的主角', enabled: true, category: 'person', design_media_id: 1, images: [image], audios: []}], episodes: [{id: 1, title: '第一集 · 雨夜重逢', description: '', scenes: [], clips: [], playback_units: []}], prompts: [], media: [image], settings: {}};
       window.__qaCalls = [];
@@ -34,9 +35,10 @@ const path = require('node:path');
         const action = resource.startsWith('/actions/') ? resource.slice('/actions'.length) : resource;
         const payload = init.body ? JSON.parse(init.body) : {};
         const method = init.method || 'GET';
-        window.__qaCalls.push({resource, action, method, payload});
+        const deleteFromDisk = url.searchParams.get('delete_from_disk');
+        window.__qaCalls.push({resource, action, method, payload, deleteFromDisk});
         let result = {ok: true};
-        if (resource === '/projects' && method === 'GET') result = [project];
+        if (resource === '/projects' && method === 'GET') result = projects;
         if (action === '/project' || action === '/project/changes') result = structuredClone(data);
         if (action === '/tasks') result = {items: [], has_more: false};
         if (action === '/app/settings/load') result = {projects_directory: '/fixture'};
@@ -46,6 +48,15 @@ const path = require('node:path');
         if (action === '/media/thumbnail') result = {path: image.path};
         if (resource === '/projects/qa-confirmations/media') result = {items: [image], total: 1};
         if (resource === '/projects/qa-confirmations' && method === 'PATCH') {Object.assign(project, payload); result = structuredClone(project);}
+        const projectIndex = projects.findIndex(project => resource === `/projects/${project.id}`);
+        if (projectIndex !== -1 && method === 'DELETE') {
+          if (resource === '/projects/qa-confirmations' && deleteFromDisk === 'true' && !project.pending_disk_deletion) {
+            project.pending_disk_deletion = {source: project.path, token: 'fixture-deletion', isolated: true};
+            return new Response(JSON.stringify({error: '模拟磁盘删除未完成'}), {status: 500, headers: {'Content-Type': 'application/json'}});
+          }
+          projects.splice(projectIndex, 1);
+          result = {deleted: true, data_retained: deleteFromDisk !== 'true'};
+        }
         if (resource === '/projects/qa-confirmations/episodes/1' && method === 'DELETE') {
           if (window.__qaHoldDelete) await new Promise(resolve => {window.__qaFinishDelete = resolve;});
           if (window.__qaFailDelete) return new Response(JSON.stringify({error: '模拟删除失败，请重试'}), {status: 500, headers: {'Content-Type': 'application/json'}});
@@ -57,6 +68,71 @@ const path = require('node:path');
     await page.route('**/media?*', route => route.fulfill({status: 302, headers: {Location: '/spielberg-logo-s.png'}}));
     await page.goto(process.env.QA_URL || 'http://127.0.0.1:1420');
     await page.locator('.creation-desk').waitFor();
+    const modal = page.locator('.studio-confirm-modal:visible');
+    const verifyProjectRemoval = async () => {
+      await page.getByRole('button', {name: '切换项目：确认弹窗测试', exact: true}).click();
+      const card = name => page.getByRole('button', {name: `打开项目 ${name}`, exact: true});
+      const removeProject = name => card(name).getByRole('button', {name: '移除', exact: true});
+      const deleteFromDisk = modal.getByRole('checkbox', {name: '从磁盘删除', exact: true});
+      const checkDeleteFromDisk = () => modal.getByText('从磁盘删除', {exact: true}).click();
+      const projectDeletes = () => page.evaluate(() => window.__qaCalls.filter(call =>
+        call.method === 'DELETE' && ['/projects/qa-recent', '/projects/qa-confirmations'].includes(call.resource)
+      ).map(({resource, deleteFromDisk}) => [resource, deleteFromDisk]));
+
+      await removeProject('最近项目测试').click();
+      await modal.waitFor();
+      assert.equal(await deleteFromDisk.isChecked(), false);
+      await checkDeleteFromDisk();
+      assert.equal(await deleteFromDisk.isChecked(), true);
+      await modal.getByRole('button', {name: '取消', exact: true}).click();
+      await modal.waitFor({state: 'hidden'});
+      assert.deepEqual(await projectDeletes(), []);
+      await removeProject('最近项目测试').click();
+      await modal.waitFor();
+      assert.equal(await deleteFromDisk.isChecked(), false, 'Reopening the confirmation resets disk deletion');
+      await modal.getByRole('button', {name: '移除项目', exact: true}).click();
+      await modal.waitFor({state: 'hidden'});
+      await card('最近项目测试').waitFor({state: 'detached'});
+      assert.deepEqual(await projectDeletes(), [['/projects/qa-recent', null]]);
+
+      await removeProject('确认弹窗测试').click();
+      await modal.waitFor();
+      await checkDeleteFromDisk();
+      assert.match(await modal.innerText(), /永久删除项目文件夹/);
+      await modal.screenshot({path: path.join(output, 'delete-project-from-disk.png')});
+      await modal.getByRole('button', {name: '删除项目', exact: true}).click();
+      await modal.waitFor({state: 'hidden'});
+      await page.getByText('模拟磁盘删除未完成', {exact: false}).waitFor();
+      const pending = page.locator('.project-card').filter({hasText: '确认弹窗测试'});
+      await pending.getByText('删除未完成', {exact: true}).waitFor();
+      assert.equal(await card('确认弹窗测试').count(), 0, 'A partially deleted project cannot be opened');
+      const expected = [['/projects/qa-recent', null], ['/projects/qa-confirmations', 'true']];
+      assert.deepEqual(await projectDeletes(), expected);
+      checks.push('project removal defaults to preserving files and requires opting into disk deletion');
+
+      await pending.getByRole('button', {name: '继续删除', exact: true}).click();
+      await modal.waitFor();
+      const resume = modal.getByRole('button', {name: '继续删除', exact: true});
+      assert.equal(await deleteFromDisk.isChecked(), false);
+      assert(await resume.isDisabled());
+      await checkDeleteFromDisk();
+      await resume.click();
+      await modal.waitFor({state: 'hidden'});
+      await pending.waitFor({state: 'detached'});
+      assert.deepEqual(await projectDeletes(), [...expected, ['/projects/qa-confirmations', 'true']]);
+      checks.push('partial disk deletion stays visible and requires opting in before retry');
+    };
+    const report = () => {
+      fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({checks, errors, layoutErrors}, null, 2));
+      assert.deepEqual(errors, []);
+      assert.deepEqual(layoutErrors, []);
+      console.log(JSON.stringify({checks, errors, layoutErrors, screenshots: output}, null, 2));
+    };
+    if (process.argv.includes('--project-removal')) {
+      await verifyProjectRemoval();
+      report();
+      return;
+    }
     const nav = async name => {
       if (page.viewportSize().width <= 600) await page.getByRole('button', {name: '切换导航', exact: true}).click();
       await page.locator('.nav .arco-menu-item').filter({hasText: name}).click();
@@ -137,7 +213,6 @@ const path = require('node:path');
 
     await page.getByRole('button', {name: '新建文档', exact: true}).click();
     await nav('剧集');
-    const modal = page.locator('.studio-confirm-modal:visible');
     await fit(modal, 'discard-modal');
     assert.match(await modal.innerText(), /放弃未保存/);
     await page.screenshot({path: path.join(output, 'discard-modal.png')});
@@ -186,10 +261,11 @@ const path = require('node:path');
     assert(await drawer.isVisible(), 'Escape must close only the confirmation, leaving the drawer open');
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '删除 角色参考图.png');
     checks.push('nested confirmation retains focus and Escape preserves parent drawer');
-    fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({checks, errors, layoutErrors}, null, 2));
-    assert.deepEqual(errors, []);
-    assert.deepEqual(layoutErrors, []);
-    console.log(JSON.stringify({checks, errors, layoutErrors, screenshots: output}, null, 2));
+
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({state: 'hidden'});
+    await verifyProjectRemoval();
+    report();
   } catch (error) {
     await page.screenshot({path: path.join(output, 'failure.png')});
     console.error(`Failure screenshot: ${output}/failure.png`);

@@ -344,7 +344,9 @@ pub(crate) fn crud(state: &AppState, method: &str, path: &str, mut value: Value)
                 _=>Err(ApiError(StatusCode::METHOD_NOT_ALLOWED,"集合支持 GET/POST".into())),
             };
         }
-        let id=id.unwrap();project(state,id)?;
+        let id=id.unwrap();
+        if method=="DELETE" { return project_deletion::remove(state, id, &value); }
+        project(state,id)?;
         match method {
             "GET"=>Ok(snapshot(state,id)?["project"].clone()),
             "PATCH"=>{
@@ -372,7 +374,6 @@ pub(crate) fn crud(state: &AppState, method: &str, path: &str, mut value: Value)
                 p["updated_at"]=json!("刚刚");let mut result=p.clone();save_registry(state,&all)?;
                 result["agents_md"]=config.get("agents_md").cloned().unwrap_or(json!(""));result["outline"]=config["outline"].clone();result["documents"]=config["documents"].clone();result["timelines"]=config.get("timelines").cloned().unwrap_or(json!([]));Ok(result)
             },
-            "DELETE"=>{catalog::no_running_jobs(&db(state,id)?)?;let mut all=registry(state)?;all.retain(|p|p["id"]!=id);save_registry(state,&all)?;Ok(json!({"deleted":true,"data_retained":true}))},
             _=>Err(ApiError(StatusCode::METHOD_NOT_ALLOWED,"不支持的方法".into())),
         }
     } else {

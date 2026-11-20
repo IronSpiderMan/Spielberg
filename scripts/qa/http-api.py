@@ -198,9 +198,24 @@ def main():
             api("DELETE", scope + f"/media/{mid}")
             api("GET", scope + f"/media/{mid}", expected=404)
             assert api("GET", scope + "/media?usage=trash")["total"] == 1
+            project_dir = Path(project["path"]).resolve()
+            assert project_dir.is_relative_to(data_dir.resolve()) and project_dir.is_dir()
+            retained_file = project_dir / "assets" / "deletion-test.txt"
+            retained_file.write_text("project file", encoding="utf-8")
+            sibling_file = project_dir.parent / "other-project-file.txt"
+            sibling_file.write_text("keep", encoding="utf-8")
             assert api("DELETE", scope)["data_retained"] is True
-            assert Path(project["path"]).is_dir()
+            assert retained_file.read_text(encoding="utf-8") == "project file"
             api("GET", scope, expected=404)
+            reopened = api("POST", "/actions/projects/open", {"path": str(project_dir)})
+            reopened_scope = "/projects/" + reopened["id"]
+            api("DELETE", reopened_scope + "?delete_from_disk=yes", expected=400)
+            assert api("GET", reopened_scope)["id"] == reopened["id"]
+            assert retained_file.is_file()
+            assert api("DELETE", reopened_scope + "?delete_from_disk=true")["data_retained"] is False
+            assert not project_dir.exists()
+            assert sibling_file.read_text(encoding="utf-8") == "keep"
+            api("GET", reopened_scope, expected=404)
             # SVG is an image throughout binary upload, inline serving, downloads,
             # direct Agent-style creation, thumbnails and model-reference storage.
             svg_project = api("POST", "/projects", {"name": "SVG validation"}, 201)
@@ -225,7 +240,7 @@ def main():
             api("POST", "/actions/media/create-svg", {"project_id": svg_project["id"], "name": "bad", "svg": svg.decode().replace("<rect", '<script>alert(1)</script><rect')}, 400)
             assert api("GET", svg_scope + "/media?kind=image")["total"] == 2
             api("DELETE", svg_scope)
-            print("PASS: scene and clip hierarchy, eight-resource CRUD, PATCH preservation, concurrent projects, binary uploads, references, ranges, backup restore, SVG upload/create/preview/download/thumbnail/validation, CORS, SPA hosting")
+            print("PASS: scene and clip hierarchy, eight-resource CRUD, PATCH preservation, concurrent projects, project removal and disk deletion, binary uploads, references, ranges, backup restore, SVG upload/create/preview/download/thumbnail/validation, CORS, SPA hosting")
         finally:
             process.terminate()
             try: process.wait(timeout=10)

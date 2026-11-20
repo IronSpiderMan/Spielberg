@@ -72,7 +72,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }
     const root = resource === "projects" ? "/api/v1/projects" : projectPath(data.project_id, resource);
     if (!operation) return jsonRequest<T>(root, "POST", fields(resource, data));
-    return jsonRequest<T>(`${root}/${encodeURIComponent(data.id)}`, operation === "delete" ? "DELETE" : "PATCH", operation === "delete" ? undefined : fields(resource, data));
+    const item = `${root}/${encodeURIComponent(data.id)}`;
+    if (operation === "delete") {
+      return jsonRequest<T>(resource === "projects" && data.delete_from_disk === true ? `${item}?delete_from_disk=true` : item, "DELETE");
+    }
+    return jsonRequest<T>(item, "PATCH", fields(resource, data));
   }
   if (path === "/tasks" && method === "GET") {
     const result = await jsonRequest<{ items: unknown[] }>("/api/v1/actions/tasks", "POST", {});

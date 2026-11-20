@@ -4,6 +4,7 @@ use std::{fs, io, path::Path};
 // Historical names are kept only to discover existing installations.
 const LEGACY_IDENTIFIER: &str = "com.manju.studio";
 const LEGACY_DATABASE: &str = "manju.sqlite";
+const DATABASE: &str = "spielberg.sqlite";
 
 pub fn initialize_root(root: &Path) -> io::Result<()> {
     create_workspace(root)?;
@@ -91,7 +92,17 @@ pub(super) fn import_legacy_workspace(root: &Path, previous: &Path, manju: &Path
     Ok(())
 }
 
-pub fn is_project(path:&Path)->bool {path.join("spielberg.sqlite").is_file() || path.join(LEGACY_DATABASE).is_file()}
+pub fn is_project(path:&Path)->bool {path.join(DATABASE).is_file() || path.join(LEGACY_DATABASE).is_file()}
+
+pub(super) fn has_local_database(path: &Path) -> bool {
+    match fs::symlink_metadata(path.join(DATABASE)) {
+        Ok(metadata) => metadata.is_file(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::symlink_metadata(path.join(LEGACY_DATABASE)).is_ok_and(|metadata| metadata.is_file())
+        }
+        Err(_) => false,
+    }
+}
 
 // Opening a cloud placeholder can block inside SQLite's first pread, before its
 // busy timeout applies. Inspect metadata without triggering a cloud download.
@@ -126,7 +137,7 @@ fn check_downloaded_flags(path: &Path, flags: u32) -> io::Result<()> {
 }
 
 pub fn open_database(project: &Path) -> rusqlite::Result<Connection> {
-    let destination = project.join("spielberg.sqlite");
+    let destination = project.join(DATABASE);
     let legacy = project.join(LEGACY_DATABASE);
     ensure_downloaded(&destination)?;
     if !destination.exists() && legacy.is_file() {

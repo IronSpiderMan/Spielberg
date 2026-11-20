@@ -59,7 +59,9 @@ Agent 通过 `app_request` 传入 `resource`、`method: "PATCH"` 和 `updates` �
 
 资产的 `enabled` 为布尔值，默认 `true`（包含旧项目资产）。设为 `false` 后，资产及其命名图片不再支持 `@` 引用；省略该字段的更新保留原状态。资产返回 `enabled` 和 `images`，剧集封面在 `cover_media`。资产、素材、场景和片段 ID 为项目内整数，项目 ID 为 UUID。
 
-项目 DELETE 仅移除项目注册信息，返回额外的 `data_retained:true`，磁盘目录保留，可重新打开。素材 DELETE 使用回收站；使用中的素材拒绝删除。删除剧集会级联删除所属剧本、分镜头剧本、场景和片段及其关联；删除资产不会删除素材文件。
+`DELETE /projects/{pid}` 默认只移除项目注册信息，返回 `data_retained: true`。保留在磁盘上的项目目录可以重新打开。显式传入 `?delete_from_disk=true` 会永久删除该项目目录及其全部内容，并返回 `data_retained: false`。
+
+素材 DELETE 使用回收站；使用中的素材拒绝删除。删除剧集会级联删除所属剧本、分镜头剧本、场景和片段及其关联；删除资产不会删除素材文件。
 
 ### 资产关系图
 

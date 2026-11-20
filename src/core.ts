@@ -123,7 +123,7 @@ export type ProjectDocument = { id: string; title: string; content: string };
 export type ProjectTimelineEvent = { id: string; content: string };
 export type ProjectTimelineEntry = { id: string; time: string; events: ProjectTimelineEvent[] };
 export type ProjectTimeline = { id: string; title: string; description: string; entries: ProjectTimelineEntry[] };
-export type Project = { id: string; name: string; path: string; updated_at: string; outline?: string; agents_md?: string; documents?: ProjectDocument[]; timelines?: ProjectTimeline[] };
+export type Project = { id: string; name: string; path: string; updated_at: string; outline?: string; agents_md?: string; documents?: ProjectDocument[]; timelines?: ProjectTimeline[]; pending_disk_deletion?: { source: string; token: string; isolated: boolean } };
 export type ModelSettings = Record<
   string,
   {

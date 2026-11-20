@@ -1,8 +1,9 @@
-import { confirmAction } from "./components/ConfirmAction";
+import { confirmAction, ConfirmDialog } from "./components/ConfirmAction";
 import {
 Alert,
 Button,
 Card,
+Checkbox,
 Form,
 Input,
 Layout,
@@ -183,8 +184,10 @@ function App() {
     const ps = await api<Project[]>("/projects");
     if (version !== loadVersion.current) return;
     setProjects(ps);
+    const available = ps.filter(project => !project.pending_disk_deletion);
+    const requested = ps.some(project => project.id === id && project.pending_disk_deletion) ? undefined : id;
     const lastOpenedId = localStorage.getItem("spielberg-last-project");
-    const target = id || (ps.some(p=>p.id===active?.id) ? active?.id : undefined) || (lastOpenedId && ps.some(project => project.id === lastOpenedId) ? lastOpenedId : undefined) || ps[0]?.id;
+    const target = requested || (available.some(p=>p.id===active?.id) ? active?.id : undefined) || (lastOpenedId && available.some(project => project.id === lastOpenedId) ? lastOpenedId : undefined) || available[0]?.id;
     if (target) {
       const s = await post<Snapshot>("/project", { id: target });
       if (version !== loadVersion.current) return;
@@ -291,10 +294,25 @@ function App() {
         <span>正在打开 Spielberg 工作室</span>
       </div>
     );
+  const recentProjects = <ProjectPage
+    projects={projects}
+    active={active}
+    onCreate={() => leaveEditor(() => setCreating(true))}
+    changed={async () => { await load(); setPage("projects"); }}
+    select={id => { void load(id).catch(error => Message.error(String(error))); }}
+  />;
   if (!data)
     return (
       <>
-        <Welcome onCreate={() => setCreating(true)} onOpen={openProject} onRestored={openRestored} onSettings={() => setListenerSettingsOpen(true)} />
+        {projects.some(project => project.pending_disk_deletion) ? (
+          <Layout className="app">
+            <Layout.Header className="topbar">
+              <b>项目</b>
+              <Button icon={<FolderOpen size={16} />} onClick={openProject}>打开项目</Button>
+            </Layout.Header>
+            <Layout.Content className="content" data-page="projects">{recentProjects}</Layout.Content>
+          </Layout>
+        ) : <Welcome onCreate={() => setCreating(true)} onOpen={openProject} onRestored={openRestored} onSettings={() => setListenerSettingsOpen(true)} />}
         <Modal title="端口设置" visible={listenerSettingsOpen} footer={null} maskClosable={false}
           className="studio-settings-page" onCancel={() => leaveEditor(() => setListenerSettingsOpen(false))}>
           {listenerSettingsOpen && <Suspense fallback={<Spin />}><ListenerSettings onDirtyChange={registerDirty} /></Suspense>}
@@ -481,15 +499,7 @@ function App() {
               {page === "settings" && (
                 <SettingsPage data={data} reload={refresh} agentFloat={agentFloat} onAgentFloatChange={setAgentFloat} />
               )}{" "}
-              {page === "projects" && (
-                <ProjectPage
-                  projects={projects}
-                  active={active}
-                  onCreate={() => leaveEditor(() => setCreating(true))}
-                  changed={async () => { await load(); setPage("projects"); }}
-                  select={(id) => { void load(id).catch(e => Message.error(String(e))); }}
-                />
-              )}
+              {page === "projects" && recentProjects}
             </>
           )}
           </Suspense>
@@ -635,6 +645,8 @@ function ProjectPage({
   const [editing,setEditing]=useState<Project|null>(null);
   const [name,setName]=useState("");
   const [pending,setPending]=useState(false);
+  const [removing,setRemoving]=useState<{project:Project;deleteFromDisk:boolean}|null>(null);
+  const removalPending = removing !== null && projects.some(project => project.id === removing.project.id && project.pending_disk_deletion);
   const run=async(action:()=>Promise<unknown>)=>{
     setPending(true);
     try {await action(); await changed(); Message.success("项目已更新");}
@@ -655,42 +667,73 @@ function ProjectPage({
         onOk={async()=>{if(!name.trim()){Message.warning("请输入项目名称");return;}await run(()=>post("/projects/update",{id:editing!.id,name:name.trim()}));setEditing(null);}}>
         <Input autoFocus value={name} onChange={setName} maxLength={100} placeholder="项目名称" disabled={pending}/>
       </Modal>
+      {removing && <ConfirmDialog
+        intent="danger" title={removalPending ? "继续从磁盘删除项目？" : "移除这个最近项目？"} visible
+        confirmLoading={pending} escToExit={!pending} cancelButtonProps={{disabled:pending}}
+        okText={removalPending ? "继续删除" : removing.deleteFromDisk ? "删除项目" : "移除项目"}
+        okButtonProps={{ disabled:removalPending && !removing.deleteFromDisk }}
+        onCancel={()=>{if(!pending)setRemoving(null);}}
+        onOk={()=>{
+          void run(async()=>{
+            try {
+              await post("/projects/delete",{id:removing.project.id,delete_from_disk:removing.deleteFromDisk});
+            } catch (error) {
+              if (removing.deleteFromDisk) await changed().catch(()=>{});
+              throw error;
+            }
+            setRemoving(null);
+          }).catch(()=>{});
+        }}>
+        <p>「{removing.project.name}」{removalPending ? "的磁盘删除尚未完成。" : "将从最近项目列表移除。"}</p>
+        <p><Checkbox checked={removing.deleteFromDisk} disabled={pending}
+          onChange={deleteFromDisk=>setRemoving({...removing,deleteFromDisk})}>从磁盘删除</Checkbox></p>
+        <p aria-live="polite" style={{overflowWrap:"anywhere"}}>
+          {removalPending
+            ? (removing.deleteFromDisk ? <strong>将永久删除剩余项目文件。</strong> : "勾选后可继续删除剩余文件。")
+            : (removing.deleteFromDisk
+              ? <><strong>将永久删除项目文件夹及其中的所有文件。</strong><br/>{removing.project.path}</>
+              : "项目文件会保留，之后可通过「打开项目」重新添加。")}
+        </p>
+      </ConfirmDialog>}
       <PageHeading title="最近项目" description="每个故事拥有独立的剧集、资产与素材空间。" />
       <div className="project-grid">
-        {projects.map((p) => (
-          <Card
-            key={p.id}
-            hoverable
-            role="button"
-            tabIndex={0}
-            aria-label={`打开项目 ${p.name}`}
-            aria-pressed={active?.id === p.id}
-            onKeyDown={event => { if(event.key === "Enter" || event.key === " ") { event.preventDefault(); select(p.id); } }}
-            className={
-              active?.id === p.id ? "project-card selected" : "project-card"
-            }
-            onClick={() => select(p.id)}
-          >
-            <div className="project-art">
-              <Film />
-              <span className="project-art-initial">{p.name.slice(0, 1)}</span>
-              {active?.id === p.id && <Tag className="project-active-tag">当前项目</Tag>}
-            </div>
-            <h3 title={p.name}>{p.name}</h3>
-            <p title={p.path}>{p.path}</p>
-            <small>最近更新 {p.updated_at}</small>
-            <div className="project-card-actions" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
-              <Space size="mini">
-                <Button size="small" disabled={pending} onClick={()=>{setEditing(p);setName(p.name);}}>重命名</Button>
-                <Button size="small" disabled={pending} onClick={()=>void relocate(p)}>迁移</Button>
-                <Button size="small" status="danger" disabled={pending} onClick={()=>confirmAction({
-                  intent:"danger",title:"移除这个最近项目？",content:`「${p.name}」将从最近项目列表移除，本地项目文件保留，之后可通过「打开项目」重新添加。`,okText:"移除项目",
-                  onOk:()=>run(()=>post("/projects/delete",{id:p.id})),
-                })}>移除</Button>
-              </Space>
-            </div>
-          </Card>
-        ))}
+        {projects.map(p => {
+          const deletionPending = Boolean(p.pending_disk_deletion);
+          const selected = active?.id === p.id;
+          return (
+            <Card
+              key={p.id}
+              hoverable={!deletionPending}
+              role={deletionPending ? undefined : "button"}
+              tabIndex={deletionPending ? undefined : 0}
+              aria-label={deletionPending ? undefined : `打开项目 ${p.name}`}
+              aria-pressed={deletionPending ? undefined : selected}
+              className={deletionPending ? "project-card is-deletion-pending" : selected ? "project-card selected" : "project-card"}
+              onClick={deletionPending ? undefined : () => select(p.id)}
+              onKeyDown={deletionPending ? undefined : event => {
+                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(p.id); }
+              }}>
+              <div className="project-art">
+                <Film />
+                <span className="project-art-initial">{p.name.slice(0, 1)}</span>
+                {deletionPending ? <Tag className="project-active-tag">删除未完成</Tag> : selected && <Tag className="project-active-tag">当前项目</Tag>}
+              </div>
+              <h3 title={p.name}>{p.name}</h3>
+              <p title={p.path}>{p.path}</p>
+              <small>最近更新 {p.updated_at}</small>
+              <div className="project-card-actions" onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
+                <Space size="mini">
+                  {!deletionPending && <>
+                    <Button size="small" disabled={pending} onClick={()=>{setEditing(p);setName(p.name);}}>重命名</Button>
+                    <Button size="small" disabled={pending} onClick={()=>void relocate(p)}>迁移</Button>
+                  </>}
+                  <Button size="small" status="danger" disabled={pending}
+                    onClick={()=>setRemoving({project:p,deleteFromDisk:false})}>{deletionPending ? "继续删除" : "移除"}</Button>
+                </Space>
+              </div>
+            </Card>
+          );
+        })}
         <button type="button" className="project-create" onClick={onCreate}>
           <span className="project-create-mark"><Plus size={22} /></span>
           <b>新建项目</b>
