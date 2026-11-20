@@ -149,7 +149,8 @@ const path = require('node:path');
     await modal.waitFor({state: 'hidden'});
     await page.locator('.episode-card').waitFor();
 
-    await page.locator('.episode-card .arco-btn-status-danger').click();
+    await page.locator('.episode-card').hover();
+    await page.locator('.episode-card').getByRole('button', {name: /^删除剧集 /}).click();
     await popup.waitFor();
     await page.evaluate(() => {window.__qaHoldDelete = true; window.__qaFailDelete = true;});
     const deleteEpisode = popup.getByRole('button', {name: /删除.*集/});

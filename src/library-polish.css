@@ -882,7 +882,7 @@ html .app .content:has(> .episode-library) {
 .episode-library .episode-card { position: relative; min-width: 0; height: auto; margin-bottom: 0; background: var(--ui-surface); border: 1px solid var(--ui-border); }
 .episode-library .episode-card > .arco-card-body { padding: 16px; height: auto; box-sizing: border-box; }
 .episode-library .episode-top { display: flex; flex-wrap: wrap; gap: 12px; height: auto; align-content: start; }
-.episode-library .episode-cover { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--ui-subtle); }
+.episode-library .episode-cover { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--ui-subtle); }
 .episode-library .episode-number { width: auto; height: 28px; padding: 0 8px; border-radius: 5px; font-size: 11px; }
 .episode-library .episode-info { flex: 0 0 100%; order: 1; min-width: 0; }
 .episode-library .episode-info h3 { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -893,7 +893,7 @@ html .app .content:has(> .episode-library) {
 .episode-library .episode-edit-trigger:focus-visible { outline: none; }
 .episode-library .episode-edit-trigger:focus-visible::after { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
 .episode-library .episode-top > :is(.arco-space, .arco-btn) { position: relative; z-index: 1; }
-.episode-library .episode-top > .arco-space, .episode-library .episode-delete { margin-left: auto; }
-.episode-library .episode-top > .arco-btn, .episode-library .episode-top > .arco-popconfirm, .episode-library .episode-top > span:not(.subtle) { order: 2; }
+.episode-library .episode-top > .arco-space { margin-left: auto; }
+.episode-library .episode-top > .arco-btn, .episode-library .episode-top > span:not(.subtle) { order: 2; }
 .episode-library .asset-pagination { margin: 0 0 0 auto; padding: 0; border: 0; }
 .episode-library .episode-list > .empty-state { grid-column: 1 / -1; }

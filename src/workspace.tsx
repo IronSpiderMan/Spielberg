@@ -337,10 +337,13 @@ export function Studio({
     </section>
   );
 }
-function EpisodeCover({episode}: {episode: {cover_media?: Media; playback_units?: PlaybackUnit[]; clips?: Clip[]}}) {
+function EpisodeCover({episode, children}: React.PropsWithChildren<{episode: {cover_media?: Media; playback_units?: PlaybackUnit[]; clips?: Clip[]}}>) {
   const scene = episode.playback_units?.[0] || episode.clips?.[0];
   const video = scene && (sceneVideos(scene).find(video => video.id === scene.video_media_id) || sceneVideos(scene)[0]);
-  return <div className="episode-cover">{episode.cover_media ? <img src={imageUrl(episode.cover_media)} alt="剧集封面"/> : video ? <video src={`${imageUrl(video)}#t=0.001`} muted preload="auto" aria-label="默认剧集封面"/> : <Film size={28}/>}</div>;
+  return <div className="episode-cover">
+    {episode.cover_media ? <img src={imageUrl(episode.cover_media)} alt="剧集封面"/> : video ? <video src={`${imageUrl(video)}#t=0.001`} muted preload="auto" aria-label="默认剧集封面"/> : <Film size={28}/>}
+    {children}
+  </div>;
 }
 
 function EpisodeFinalVideoField({episode, data, reload, disabled, onBusyChange}: {
@@ -645,7 +648,22 @@ export function Episodes({
             return (
             <Card key={ep.id} className="episode-card">
               <div className="episode-top">
-                <EpisodeCover episode={ep} />
+                <EpisodeCover episode={ep}>
+                  <ConfirmPopover
+                    title="删除这集？"
+                    content={`将删除「${ep.title}」及其剧本、场景、片段和剪辑草稿，素材库中的文件会保留。删除后无法撤销。`}
+                    okText="删除剧集"
+                    onOk={() =>
+                      post("/episodes/delete", {
+                        project_id: data.project.id,
+                        id: ep.id,
+                      }).then(reload).catch(error => { Message.error(String(error)); throw error; })
+                    }
+                  >
+                    <Button size="small" status="danger" className="card-delete-button"
+                      aria-label={`删除剧集 ${ep.title}`} title="删除剧集" icon={<Trash2 size={15}/>} />
+                  </ConfirmPopover>
+                </EpisodeCover>
                 <div className="episode-number">
                   EP {String(n + 1).padStart(2, "0")}
                 </div>
@@ -658,25 +676,6 @@ export function Episodes({
                 <span className="subtle">{ep.scenes.length} 个场景 · {ep.clips.length} 个片段</span>
                 {ep.final_video_media && <Button type="text" icon={<Play size={14}/>}
                   aria-label={`播放成片：${ep.title}`} onClick={() => setFinalPreview(ep.final_video_media ?? null)}>播放成片</Button>}
-                <ConfirmPopover
-                  title="删除这集？"
-                  content={`将删除「${ep.title}」及其剧本、场景、片段和剪辑草稿，素材库中的文件会保留。删除后无法撤销。`}
-                  okText="删除剧集"
-                  onOk={() =>
-                    post("/episodes/delete", {
-                      project_id: data.project.id,
-                      id: ep.id,
-                    }).then(reload).catch(error => { Message.error(String(error)); throw error; })
-                  }
-                >
-                  <Button
-                    type="text"
-                    status="danger"
-                    className="episode-delete"
-                    aria-label={`删除剧集 ${ep.title}`}
-                    icon={<Trash2 size={15} />}
-                  />
-                </ConfirmPopover>
               </div>
 
             </Card>
@@ -1051,6 +1050,7 @@ function EpisodeEditor({
         </div>
         <div className="episode-scene-grid">{focusedScene.clips.map((clip, index) => {
           const duration = clip.generation_options?.duration ?? focusedScene.generation_options?.duration;
+          const actionsDisabled = locked || copyingClip !== null || !!clipCreation;
           return <div key={clip.id} className="episode-scene-item">
             {selectingClips && <div className="episode-clip-selection">
               <Checkbox checked={selection.includes(clip.id)} disabled={locked}
@@ -1077,23 +1077,23 @@ function EpisodeEditor({
                 </div>
               </button>
             </div>
+            {!selecting && <Button size="small" status="danger" className="card-delete-button"
+              icon={<Trash2 size={15}/>} aria-label={`删除片段「${clip.title}」`} title="删除片段" disabled={actionsDisabled}
+              onClick={() => confirmAction({intent: "danger", title: "删除这个片段？",
+                content: `将删除「${clip.title}」及其片段设置。${focusedScene.clips.length === 1 ? "该片段是本场景的唯一成员，场景也会删除。" : ""}`,
+                okText: "删除片段", onOk: async () => {
+                  const removesScene = focusedScene.clips.length === 1;
+                  await post("/clips/delete", { project_id: project.id, id: clip.id });
+                  await reload();
+                  if (removesScene) showSceneList(nextSceneId(clip.scene_id));
+                  Message.success("片段已删除");
+                },
+              })} />}
             {!selecting && <div className="episode-scene-item-actions">
               <EpisodeOrderControls episode={currentEpisode} kind="clip" id={clip.id} project={project} reload={reload}
-                disabled={locked || copyingClip !== null || !!clipCreation} actions={[
-                  ...placementActions("片段",
-                    position => afterSave(() => beginClipCreation(clip.scene_id, clip.id, position)),
-                    position => afterSave(() => void copyClip(clip, position))),
-                  { key: "delete", label: "删除片段", danger: true, run: () => confirmAction({intent: "danger",
-                    title: "删除这个片段？",
-                    content: `将删除「${clip.title}」及其片段设置。${focusedScene.clips.length === 1 ? "该片段是本场景的唯一成员，场景也会删除。" : ""}`,
-                    okText: "删除片段", onOk: async () => {
-                      const removesScene = focusedScene.clips.length === 1;
-                      await post("/clips/delete", { project_id: project.id, id: clip.id });
-                      await reload();
-                      if (removesScene) showSceneList(nextSceneId(clip.scene_id));
-                      Message.success("片段已删除");
-                    }}) },
-                ]} />
+                disabled={actionsDisabled} actions={placementActions("片段",
+                  position => afterSave(() => beginClipCreation(clip.scene_id, clip.id, position)),
+                  position => afterSave(() => void copyClip(clip, position)))} />
             </div>}
           </div>;
         })}</div>
@@ -1212,16 +1212,18 @@ function EpisodeEditor({
                   aria-label={`查看场景「${scene.title}」`} disabled={editorLocked} onClick={() => showScene(scene.id)}>
                   {card}
                 </button>}
-                {!selecting && currentEpisode && <div className="scene-workspace-card-actions">
-                  <EpisodeOrderControls episode={currentEpisode} kind="scene" id={scene.id} project={project} reload={reload}
-                    disabled={editorLocked || copyingScene} actions={sceneActions(scene)} />
-                  <Button size="mini" status="danger" icon={<Trash2 size={14}/>}
-                    aria-label={`删除场景「${scene.title}」`} disabled={editorLocked || copyingScene}
+                {!selecting && currentEpisode && <>
+                  <Button size="small" status="danger" className="card-delete-button" icon={<Trash2 size={15}/>}
+                    aria-label={`删除场景「${scene.title}」`} title="删除场景" disabled={editorLocked || copyingScene}
                     onClick={() => confirmAction({intent: "danger", title: "删除这个场景？",
                       content: `将删除「${scene.title}」及其中 ${scene.clips.length} 个片段。素材库中的原始媒体文件会保留。`,
                       okText: "删除场景", onOk: () => updateGroup("delete", scene.id),
-                    })}>删除</Button>
-                </div>}
+                    })} />
+                  <div className="scene-workspace-card-actions">
+                    <EpisodeOrderControls episode={currentEpisode} kind="scene" id={scene.id} project={project} reload={reload}
+                      disabled={editorLocked || copyingScene} actions={sceneActions(scene)} />
+                  </div>
+                </>}
               </li>;
             })}
           </ol> : <Empty description={sceneOrder.length ? "没有匹配的场景或片段" : "本集暂无场景，点击「新建场景」开始创作"}/>}

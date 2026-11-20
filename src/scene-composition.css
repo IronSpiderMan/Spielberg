@@ -48,7 +48,20 @@
   list-style: none;
 }
 .scene-workspace-grid:empty { display: none; }
-.scene-workspace-card { display: flex; flex-direction: column; min-width: 0; }
+.card-delete-button.arco-btn {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+}
+@media (hover: hover) {
+  :is(.episode-card, .scene-workspace-card, .episode-scene-item):not(:hover) .card-delete-button:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+.scene-workspace-card { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .scene-workspace-card:has(> .scene-workspace-card-actions) {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-panel);
@@ -71,7 +84,6 @@
   padding: 6px 8px;
   border-top: 1px solid var(--ui-border);
 }
-.scene-workspace-card-actions > .arco-btn { margin-inline-start: auto; }
 .scene-workspace-card-link {
   position: relative;
   display: flex;
@@ -225,7 +237,6 @@
   overscroll-behavior: contain;
 }
 .scene-workspace-back { flex: none; }
-.arco-menu .scene-workspace-danger-item, .arco-dropdown .scene-workspace-danger-item { color: var(--ui-error); }
 
 .episode-scene-group {
   min-width: 0;
@@ -287,6 +298,7 @@
   background: var(--ui-bg);
 }
 .episode-scene-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -338,6 +350,10 @@
 }
 .episode-scene-card-body:disabled { opacity: .75; cursor: default; }
 .episode-scene-card-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.episode-scene-item:has(> .card-delete-button) .episode-scene-card-title {
+  min-height: 28px;
+  padding-inline-end: 34px;
+}
 .episode-scene-card-title b,
 .episode-scene-card-body > p {
   display: -webkit-box;

@@ -5,7 +5,7 @@ import { post, type Clip, type Episode, type Project } from "../core";
 import { confirmAction } from "./ConfirmAction";
 
 const reorderingEpisodes = new Set<string>();
-export type EpisodeItemAction = { key: string; label: string; danger?: boolean; run: () => void };
+export type EpisodeItemAction = { key: string; label: string; run: () => void };
 
 export function EpisodeOrderControls({episode, id, kind, project, reload, actions, disabled = false}: {
   episode: Episode; id: number; kind: "scene" | "clip"; project: Project; reload: () => void;
@@ -54,7 +54,7 @@ export function EpisodeOrderControls({episode, id, kind, project, reload, action
       }} />)}
     {actions && <Dropdown trigger="click" position="br" disabled={disabled || busy} droplist={
       <Menu onClickMenuItem={key => actions.find(action => action.key === key)?.run()}>
-        {actions.map(action => <Menu.Item key={action.key} className={action.danger ? "scene-workspace-danger-item" : undefined}>{action.label}</Menu.Item>)}
+        {actions.map(action => <Menu.Item key={action.key}>{action.label}</Menu.Item>)}
       </Menu>
     }>
       <Button size="mini" aria-label={`更多${label}操作：${items[index].title}`}
