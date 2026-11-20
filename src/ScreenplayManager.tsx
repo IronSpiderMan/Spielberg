@@ -92,21 +92,18 @@ const ScreenplayManager = forwardRef<ScreenplayEditorHandle, Props>(function Scr
     if (busy) return;
     setFormat(next); onFormatChange(next);
   } }));
-  const exportDocument = () => {
-    const csv = format === "csv";
-    let content = draft.content;
-    if (csv) {
-      try {
-        const imageShots = parseShotCsv(content).map(shot => ({
-          ...shot, media: shot.media.filter(reference => resolveShotImage(reference, mediaCatalog)),
-        }));
-        content = "\uFEFF" + serializeShotCsv(imageShots);
-      } catch (error) { Message.warning(String(error)); return; }
-    }
-    const url = URL.createObjectURL(new Blob([content], { type: csv ? "text/csv;charset=utf-8" : "text/markdown;charset=utf-8" }));
+  const exportCsv = () => {
+    let content: string;
+    try {
+      const imageShots = parseShotCsv(draft.content).map(shot => ({
+        ...shot, media: shot.media.filter(reference => resolveShotImage(reference, mediaCatalog)),
+      }));
+      content = "\uFEFF" + serializeShotCsv(imageShots);
+    } catch (error) { Message.warning(String(error)); return; }
+    const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a"); link.href = url;
     const title = data.episodes.find(episode => episode.id === episodeId)?.title || "本集";
-    link.download = `${title.replace(/[\\/:*?"<>|]/g, "_")}${csv ? " · 分镜头剧本.csv" : ".md"}`;
+    link.download = `${title.replace(/[\\/:*?"<>|]/g, "_")} · 分镜头剧本.csv`;
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const copyBoardToTable = () => {
@@ -136,7 +133,7 @@ const ScreenplayManager = forwardRef<ScreenplayEditorHandle, Props>(function Scr
     </details>}
     <div className="screenplay-workspace"><div className="screenplay-editor">
         {format === "csv" ? <>
-          <div className="screenplay-formatbar"><Button disabled={busy || !!csvError} onClick={() => editShots([...shots, newShot()])}>添加镜头</Button><Space><span>{shots.length} 个镜头</span><Button icon={<Download size={15}/>} aria-label="导出 CSV" onClick={exportDocument}>导出 CSV</Button></Space></div>
+          <div className="screenplay-formatbar"><Button disabled={busy || !!csvError} onClick={() => editShots([...shots, newShot()])}>添加镜头</Button><Space><span>{shots.length} 个镜头</span><Button icon={<Download size={15}/>} aria-label="导出 CSV" onClick={exportCsv}>导出 CSV</Button></Space></div>
           <div className="shot-script-table">{csvError ? <p role="alert">{csvError}</p> : <table><colgroup><col className="shot-col-number" /><col className="shot-col-size" /><col className="shot-col-camera" /><col className="shot-col-duration" /><col className="shot-col-media" /><col /><col className="shot-col-actions" /></colgroup><thead><tr>{[...shotHeaders, "操作"].map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
             {shots.map((shot, index) => <tr key={index}>
               <td><span className="shot-number">{index + 1}</span></td>
@@ -152,7 +149,7 @@ const ScreenplayManager = forwardRef<ScreenplayEditorHandle, Props>(function Scr
             </tr>)}
           </tbody></table>}{!csvError && !shots.length && <Empty description="添加镜头，开始编写分镜头剧本" />}</div>
           <footer className="screenplay-footer"><span>共 {shots.length} 个镜头 · {shots.filter(shot => shot.media.some(reference => resolveShotImage(reference, mediaCatalog)?.media)).length} 个已关联图片</span><span>输入 @ 搜索图片，点击引用预览</span></footer>
-        </> : <MarkdownEditor value={draft.content} onChange={content => editContent("markdown", content)} disabled={busy} mentions={mentions} screenplay template={template} onExport={exportDocument} label="Markdown 剧本内容" previewLabel="剧本实时预览" placeholder="输入剧本，使用 @ 引用资产、片段或提示词…" />}
+        </> : <MarkdownEditor value={draft.content} onChange={content => editContent("markdown", content)} disabled={busy} mentions={mentions} screenplay template={template} label="Markdown 剧本内容" previewLabel="剧本实时预览" placeholder="输入剧本，使用 @ 引用资产、片段或提示词…" />}
     </div></div>
   </section>;
 });

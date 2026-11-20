@@ -31,19 +31,22 @@ export function MarkdownEditor({ value, onChange, disabled = false, mentions = n
     requestAnimationFrame(() => { editor.current?.focus(); editor.current?.setSelectionRange(start + prefix.length, start + prefix.length + text.length); });
   };
   return <>
-    <div className="screenplay-formatbar"><Space size={4} wrap>
-      {!screenplay && <>
+    {!screenplay && <div className="screenplay-formatbar">
+      <Space size={4} wrap>
         <Button size="small" disabled={disabled} title="插入标题" onClick={() => insert("\n## ", "\n", "章节标题")}>标题</Button>
         <Button size="small" disabled={disabled} title="加粗文字" onClick={() => insert("**", "**", "文字")}>粗体</Button>
         <Button size="small" disabled={disabled} title="插入引用" onClick={() => insert("\n> ", "\n", "引用内容")}>引用</Button>
         <Button size="small" disabled={disabled} onClick={() => insert("\n- ", "\n", "列表内容")}>列表</Button>
-      </>}
-      {template && !value && <Button size="small" disabled={disabled} onClick={() => onChange(template)}>使用剧本模板</Button>}
-    </Space>{onExport && <Button icon={<Download size={15} />} aria-label="导出 Markdown" onClick={onExport}>导出</Button>}</div>
+      </Space>
+      {onExport && <Button icon={<Download size={15} />} aria-label="导出 Markdown" onClick={onExport}>导出</Button>}
+    </div>}
     <div className="screenplay-panels"><div className="screenplay-source"><div className="screenplay-panel-label">编辑</div>
       <ScreenplayInput inputRef={editor} value={value} disabled={disabled} mentions={mentions} onChange={onChange} label={label} placeholder={placeholder} />
     </div><div className="screenplay-preview"><div className="screenplay-panel-label">预览</div><article className="screenplay-markdown" aria-label={previewLabel}>
-      {value ? <Preview content={value} /> : <div className="screenplay-preview-empty"><FileText size={32} /><p>在左侧开始编写，预览会实时更新</p></div>}
+      {value ? <Preview content={value} /> : <div className="screenplay-preview-empty">
+        <FileText size={32} /><p>在左侧开始编写，预览会实时更新</p>
+        {template && <Button size="small" disabled={disabled} onClick={() => onChange(template)}>使用剧本模板</Button>}
+      </div>}
     </article></div></div>
     <footer className="screenplay-footer"><span>{stats.characters} 字符 · {stats.lines} 行</span></footer>
   </>;
