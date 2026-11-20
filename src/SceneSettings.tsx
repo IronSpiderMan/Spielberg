@@ -1,6 +1,6 @@
 import { Button, Form, Input, Message, Modal, Select, Space, Switch, Tag } from "@arco-design/web-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Film, Play, Save } from "lucide-react";
+import { Bot, ChevronDown, Clapperboard, Film, Play, Save } from "lucide-react";
 import { ConfirmPopover } from "./components/ConfirmAction";
 import { GenerationSelector } from "./components/generation/GenerationSelector";
 import { ClipReferenceImagePicker } from "./components/generation/ClipReferenceImagePicker";
@@ -210,27 +210,24 @@ export function SceneSettings({ data, episode, scene, clipIds, insertion, reload
           else { edit("audioIds", ids); setPreview(undefined); }
         }} />
       <p className="helper">共享素材用于片段的全能参考模式。片段可以添加自己的素材或排除指定共享素材。</p>
-      <Form.Item label="场景生成方式">
-        <Select aria-label="场景生成方式" value={mode} onChange={value => { edit("mode", value); setPreview(undefined); }}
-          options={[{ label: "逐片段生成", value: "clips" }, { label: "一镜到底", value: "one_take" }]} />
-      </Form.Item>
-      <section className="scene-one-take">
-        <h3>{mode === "one_take" ? "一镜到底" : "片段默认生成参数"}</h3>
-        {mode === "one_take" ? <p className="helper">{durations.some(value => value <= 0) ? "请为每个片段设置具体时长。" : `合计 ${clips.length ? duration : 5} 秒。`} 根据片段顺序和各自时长组织动作，整场生成一条视频。</p>
-          : <p className="helper">未单独配置的片段沿用这里的参数。片段自己的选择优先。</p>}
-        {mode === "clips" ? <>
-          <div className="scene-generation-settings">
-            {modelSelector}
-            <VideoModelFields disabled={locked} choice={defaultChoice}
-              duration={options.duration ?? 5} onDuration={duration => updateOptions({ duration })}
-              ratio={options.aspect_ratio || "16:9"} size={options.size} onSize={value => updateOptions({ aspect_ratio: value.ratio, size: value.size })}
-              resolution={options.resolution} onResolution={resolution => updateOptions({ resolution })}
-              audio={options.audio} onAudio={audio => updateOptions({ audio })} />
-          </div>
-          {!!(options.channel_id || options.model) && <Button size="small" disabled={locked}
-            onClick={() => updateOptions({ channel_id: undefined, model: undefined })}>使用项目默认渠道</Button>}
-        </> : <>
+      <section className="scene-one-take scene-generation-section" aria-label="场景生成设置">
+        <div className="scene-generation-settings">
           {modelSelector}
+          {mode === "clips" && <VideoModelFields disabled={locked} choice={defaultChoice}
+            ratio={options.aspect_ratio || "16:9"} size={options.size} onSize={value => updateOptions({ aspect_ratio: value.ratio, size: value.size })}
+            resolution={options.resolution} onResolution={resolution => updateOptions({ resolution })}
+            audio={options.audio} onAudio={audio => updateOptions({ audio })} />}
+          <Form.Item label="生成方式" className="scene-generation-mode">
+            <Select aria-label="场景生成方式" value={mode} onChange={value => { edit("mode", value); setPreview(undefined); }}
+              prefix={<Clapperboard size={16} aria-hidden="true" />} arrowIcon={<ChevronDown size={15} aria-hidden="true" />}
+              options={[{ label: "逐片段生成", value: "clips" }, { label: "一镜到底", value: "one_take" }]} />
+          </Form.Item>
+        </div>
+        {mode === "one_take" ? <p className="helper">{durations.some(value => value <= 0) ? "请为每个片段设置具体时长。" : `合计 ${clips.length ? duration : 5} 秒。`} 根据片段顺序和各自时长组织动作，整场生成一条视频。</p>
+          : <p className="helper">这里的渠道、模型和参数作为片段默认值。时长在各片段中设置。</p>}
+        {mode === "clips" && !!(options.channel_id || options.model) && <Button size="small" disabled={locked}
+          onClick={() => updateOptions({ channel_id: undefined, model: undefined })}>使用项目默认渠道</Button>}
+        {mode === "one_take" && <>
           <Form.Item label="视频输入方式">
             <Select aria-label="视频输入方式" value={videoMode} onChange={value => updateOptions({ video_mode: value })}
               options={[
