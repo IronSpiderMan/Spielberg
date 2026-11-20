@@ -64,14 +64,13 @@ fn install(c:&Connection)->Result<(),String>{
  conversation_history::install(c)
 }
 fn setting(c:&Connection,key:&str)->Result<Value,String>{let raw=c.query_row("SELECT value FROM settings WHERE key=?",[key],|r|r.get::<_,String>(0)).optional().map_err(|e|e.to_string())?;Ok(raw.and_then(|x|serde_json::from_str(&x).ok()).unwrap_or_else(||json!({})))}
-fn config(c:&Connection)->Result<Value,String>{config_with_selection(c,&json!({}))}
-fn config_with_selection(c:&Connection,selection:&Value)->Result<Value,String>{
+fn config(s:&AppState,c:&Connection)->Result<Value,String>{config_with_selection(c,&model_settings::load(s)?,&json!({}))}
+fn config_with_selection(c:&Connection,models:&Value,selection:&Value)->Result<Value,String>{
  let saved=setting(c,"agent")?;let mut result=json!({"inherit_llm":true,"base_url":"","model":"","api_key":"","search_provider":"duckduckgo","search_api_key":"","max_steps":DEFAULT_TOOL_STEPS,"request_timeout_seconds":600});
  for key in ["inherit_llm","base_url","model","api_key","search_provider","search_api_key","max_steps","request_timeout_seconds"]{if let Some(v)=saved.get(key){result[key]=v.clone();}}
  let explicit=["channel_id","model"].iter().any(|key|selection.get(key).is_some_and(|v|!v.is_null()));
  if explicit||result["inherit_llm"].as_bool().unwrap_or(true){
-  let models=setting(c,"models")?;
-  let llm=if explicit{generation_channels::resolve(&models,selection,"llm","chat")?}else{generation_channels::llm_config(&models)?};
+  let llm=if explicit{generation_channels::resolve(models,selection,"llm","chat")?}else{generation_channels::llm_config(models)?};
   for key in ["provider","agent_reasoning_efforts","_channel_id"] {if let Some(value)=llm.get(key){result[key]=value.clone();}}
   result["base_url"]=json!(llm["base_url"].as_str().filter(|s|!s.trim().is_empty()).or_else(||llm["url"].as_str()).unwrap_or(""));
   result["model"]=json!(llm["model"].as_str().unwrap_or(""));
@@ -79,11 +78,11 @@ fn config_with_selection(c:&Connection,selection:&Value)->Result<Value,String>{
  }
  Ok(result)
 }
-fn public_config(c:&Connection)->Result<Value,String>{let mut cfg=config(c)?;for (key,flag) in [("api_key","has_api_key"),("search_api_key","has_search_api_key")]{cfg[flag]=json!(!cfg[key].as_str().unwrap_or("").is_empty());cfg.as_object_mut().unwrap().remove(key);}for key in ["provider","agent_reasoning_efforts","_channel_id"]{cfg.as_object_mut().unwrap().remove(key);}cfg["max_steps_limit"]=json!(MAX_TOOL_STEPS);Ok(cfg)}
+fn public_config(s:&AppState,c:&Connection)->Result<Value,String>{let mut cfg=config(s,c)?;for (key,flag) in [("api_key","has_api_key"),("search_api_key","has_search_api_key")]{cfg[flag]=json!(!cfg[key].as_str().unwrap_or("").is_empty());cfg.as_object_mut().unwrap().remove(key);}for key in ["provider","agent_reasoning_efforts","_channel_id"]{cfg.as_object_mut().unwrap().remove(key);}cfg["max_steps_limit"]=json!(MAX_TOOL_STEPS);Ok(cfg)}
 fn tool_step_limit(cfg:&Value)->usize {
  cfg["max_steps"].as_u64().unwrap_or(DEFAULT_TOOL_STEPS).clamp(1,MAX_TOOL_STEPS) as usize
 }
-fn save_config(c:&Connection,v:&Value)->Result<Value,String>{
+fn save_config(s:&AppState,c:&Connection,v:&Value)->Result<Value,String>{
  let incoming=v.get("config").filter(|v|v.is_object()).ok_or("缺少 Agent 配置")?;let mut saved=setting(c,"agent")?;if !saved.is_object(){saved=json!({});}
  for (key,item) in incoming.as_object().unwrap(){match key.as_str(){
   "inherit_llm"=>{if !item.is_boolean(){return Err("inherit_llm 必须是布尔值".into())}saved[key]=item.clone();},
@@ -99,7 +98,7 @@ fn save_config(c:&Connection,v:&Value)->Result<Value,String>{
   },
   "has_api_key"|"has_search_api_key"|"max_steps_limit"=>{},_=>return Err(format!("不支持的 Agent 配置：{key}")),
  }}
- c.execute("INSERT INTO settings(key,value) VALUES('agent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[saved.to_string()]).map_err(|e|e.to_string())?;public_config(c)
+ c.execute("INSERT INTO settings(key,value) VALUES('agent',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[saved.to_string()]).map_err(|e|e.to_string())?;public_config(s,c)
 }
 fn read_session(c:&Connection,id:&str)->Result<Value,String>{
  resource_names::migrate_session(c,id)?;
@@ -170,15 +169,15 @@ fn endpoint(cfg: &Value, protocol: reasoning::Protocol) -> Result<String, String
 pub(super) fn command(s:&AppState,path:&str,v:&Value)->Result<Value,String>{
  let pid=project_id(v)?;let _lock=s.guard.lock().map_err(|_|"项目数据锁不可用")?;let c=db(s,&pid)?;install(&c)?;recover(s,&pid,&c)?;
  let result:Result<Value,String>=match path{
-  "/agent/config"=>public_config(&c),"/agent/config/save"=>save_config(&c,v),
-  "/agent/reasoning"=>{let cfg=config_with_selection(&c,v)?;Ok(json!({"levels":reasoning::levels(&cfg),"channel_id":cfg["_channel_id"],"model":cfg["model"]}))},
+  "/agent/config"=>public_config(s,&c),"/agent/config/save"=>save_config(s,&c,v),
+  "/agent/reasoning"=>{let cfg=config_with_selection(&c,&model_settings::load(s)?,v)?;Ok(json!({"levels":reasoning::levels(&cfg),"channel_id":cfg["_channel_id"],"model":cfg["model"]}))},
   "/agent/sessions"=>{let mut q=c.prepare("SELECT id,title,status,error,updated_at,execution FROM agent_sessions ORDER BY CAST(created_at AS INTEGER) DESC,rowid DESC LIMIT 100").map_err(|e|e.to_string())?;let items=q.query_map([],|r|{let execution:Value=serde_json::from_str(&r.get::<_,String>(5)?).unwrap_or(json!({}));Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"status":r.get::<_,String>(2)?,"error":r.get::<_,Option<String>>(3)?,"updated_at":r.get::<_,String>(4)?,"execution":{"phase":execution["phase"]},"messages":[]}))}).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;Ok(json!({"items":items}))},
   "/agent/respond"=>user_input::respond(s,&pid,&c,v),
   "/agent/create"=>{let id=Uuid::new_v4().to_string();let title=clipped(v["title"].as_str().filter(|s|!s.trim().is_empty()).unwrap_or("新对话").trim(),80);let date=now();c.execute("INSERT INTO agent_sessions(id,title,status,messages,created_at,updated_at,resource_names_version) VALUES(?,?,'idle','[]',?,?,3)",params![id,title,date,date]).map_err(|e|e.to_string())?;read_session(&c,&id)},
   "/agent/session"=>read_session(&c,&strv(v,"session_id")?),
   "/agent/delete"=>{let id=strv(v,"session_id")?;read_session(&c,&id)?;if runs().lock().map_err(|_|"Agent 运行锁不可用")?.contains_key(&run_key(s,&pid,&id)){return Err("Agent 仍在执行或停止中，请稍后删除会话".into())}c.execute("DELETE FROM agent_sessions WHERE id=?",[id]).map_err(|e|e.to_string())?;Ok(json!({"ok":true}))},
   "/agent/cancel"=>{let id=strv(v,"session_id")?;let mut session=read_session(&c,&id)?;if let Some(flag)=runs().lock().map_err(|_|"Agent 运行锁不可用")?.get(&run_key(s,&pid,&id)){flag.store(true,Ordering::SeqCst);}if session["status"]=="running"{session["status"]=json!("cancelled");session["execution"]["phase"]=json!("cancelled");session["error"]=json!("执行已取消，已完成的操作已保留。");close_pending(&mut session,"用户已取消执行");save_session(&c,&mut session)?;}Ok(session)},
-  "/agent/run"=>{let id=strv(v,"session_id")?;let message=strv(v,"message")?;let images=input_images(v)?;let image_media_ids=input_image_media_ids(&c,v,images.len())?;if message.trim().is_empty()&&images.is_empty(){return Err("请输入消息或粘贴图片".into())}if message.chars().count()>16_000{return Err("消息过长，请限制在 16000 字以内".into())}let references=references::validate(&c,v,&message)?;let editor_target=references::editor_target(&c,v)?;let mut session=read_session(&c,&id)?;let cfg=config_with_selection(&c,v)?;let options=reasoning::Options::resolve(&cfg,&v["reasoning_effort"])?;endpoint(&cfg,options.protocol)?;let mut secrets=Vec::new();collect_secrets(&setting(&c,"models")?,&mut secrets);collect_secrets(&cfg,&mut secrets);let key=run_key(s,&pid,&id);let flag=Arc::new(AtomicBool::new(false));{let mut all=runs().lock().map_err(|_|"Agent 运行锁不可用")?;if all.contains_key(&key){return Err("此 Agent 会话仍在执行或停止中".into())}if all.len()>=8{return Err("Agent 并发会话已达上限，请稍后重试".into())}all.insert(key.clone(),flag.clone());}
+  "/agent/run"=>{let id=strv(v,"session_id")?;let message=strv(v,"message")?;let images=input_images(v)?;let image_media_ids=input_image_media_ids(&c,v,images.len())?;if message.trim().is_empty()&&images.is_empty(){return Err("请输入消息或粘贴图片".into())}if message.chars().count()>16_000{return Err("消息过长，请限制在 16000 字以内".into())}let references=references::validate(&c,v,&message)?;let editor_target=references::editor_target(&c,v)?;let mut session=read_session(&c,&id)?;let models=model_settings::load(s)?;let cfg=config_with_selection(&c,&models,v)?;let options=reasoning::Options::resolve(&cfg,&v["reasoning_effort"])?;endpoint(&cfg,options.protocol)?;let mut secrets=Vec::new();collect_secrets(&models,&mut secrets);collect_secrets(&cfg,&mut secrets);let key=run_key(s,&pid,&id);let flag=Arc::new(AtomicBool::new(false));{let mut all=runs().lock().map_err(|_|"Agent 运行锁不可用")?;if all.contains_key(&key){return Err("此 Agent 会话仍在执行或停止中".into())}if all.len()>=8{return Err("Agent 并发会话已达上限，请稍后重试".into())}all.insert(key.clone(),flag.clone());}
    if session["title"]=="新对话"{session["title"]=json!(clipped(if message.trim().is_empty(){"图片创作"}else{message.trim()},40));}session["status"]=json!("running");session["error"]=Value::Null;execution::start(&mut session,tool_step_limit(&cfg));let mut user_message=json!({"role":"user","content":message.trim(),"images":images,"image_media_ids":image_media_ids,"created_at":now()});if !references.is_empty(){user_message["references"]=json!(references);}if let Some(target)=editor_target{user_message["editor_target"]=target;}if let Err(e)=start_turn(&c,&mut session,user_message){runs().lock().unwrap().remove(&key);return Err(e)}let state=s.clone();let pid=pid.clone();let saved=session.clone();let saved_id=id.clone();let web=v["web_enabled"].as_bool().unwrap_or(false);
    if std::thread::Builder::new().name("spielberg-agent".into()).spawn(move||{let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||run_loop(&state,&pid,saved,&cfg,&options,web,&flag,&secrets)));let error=match result{Ok(Ok(()))=>None,Ok(Err(e))=>Some(e),Err(_)=>Some("Agent 执行意外中断，请重试。已完成的操作已保留。".into())};finish(&state,&pid,&saved_id,&flag,error.as_deref(),&secrets);if let Ok(mut all)=runs().lock(){all.remove(&key);}}).is_err(){runs().lock().unwrap().remove(&run_key(s,&project_id(v)?,&id));session["status"]=json!("failed");session["error"]=json!("无法启动 Agent 后台任务");save_session(&c,&mut session)?;return Err("无法启动 Agent 后台任务".into())}Ok(session)
   },_=>Err("未知 Agent 操作".into())
@@ -641,15 +640,15 @@ mod tests{
   let f=Fixture::new();let c=db(&f.state,&f.pid).unwrap();
   let settings=json!({"llm":{"base_url":"https://stale.example/v1","api_key":"stale-key","model":"stale-model","default_channel_id":"chosen","channels":[{"id":"chosen","name":"Chosen","provider":"deepseek","base_url":"https://api.deepseek.com","api_key":"chosen-key","default_model_id":"model-b","models":[{"id":"model-a","profile":"deepseek-chat"},{"id":"model-b","profile":"deepseek-chat"}]}]}});
   save_settings(&f.state,&json!({"project_id":f.pid,"settings":settings})).unwrap();
-  let inherited=config(&c).unwrap();assert_eq!(inherited["model"],"model-b");assert_eq!(inherited["api_key"],"chosen-key");
+  let inherited=config(&f.state,&c).unwrap();assert_eq!(inherited["model"],"model-b");assert_eq!(inherited["api_key"],"chosen-key");
   assert_eq!(endpoint(&inherited,reasoning::Protocol::Chat).unwrap(),"https://api.deepseek.com/chat/completions");
-  let public=public_config(&c).unwrap();assert!(public.get("api_key").is_none());assert_eq!(public["has_api_key"],true);
-  save_config(&c,&json!({"config":public})).unwrap();
-  save_config(&c,&json!({"config":{"inherit_llm":false,"base_url":"https://own.example/v1","model":"own","api_key":"own-key"}})).unwrap();
-  let independent=config(&c).unwrap();assert_eq!(independent["model"],"own");assert_eq!(independent["api_key"],"own-key");
+  let public=public_config(&f.state,&c).unwrap();assert!(public.get("api_key").is_none());assert_eq!(public["has_api_key"],true);
+  save_config(&f.state,&c,&json!({"config":public})).unwrap();
+  save_config(&f.state,&c,&json!({"config":{"inherit_llm":false,"base_url":"https://own.example/v1","model":"own","api_key":"own-key"}})).unwrap();
+  let independent=config(&f.state,&c).unwrap();assert_eq!(independent["model"],"own");assert_eq!(independent["api_key"],"own-key");
   save_settings(&f.state,&json!({"project_id":f.pid,"settings":{"llm":{"channels":[],"default_channel_id":""}}})).unwrap();
-  save_config(&c,&json!({"config":{"inherit_llm":true}})).unwrap();
-  let empty=config(&c).unwrap();assert_eq!(empty["api_key"],"");assert!(endpoint(&empty,reasoning::Protocol::Chat).is_err());
+  save_config(&f.state,&c,&json!({"config":{"inherit_llm":true}})).unwrap();
+  let empty=config(&f.state,&c).unwrap();assert_eq!(empty["api_key"],"");assert!(endpoint(&empty,reasoning::Protocol::Chat).is_err());
  }
  #[test]
  fn agent_selection_routes_to_channel_and_model_without_changing_defaults() {
@@ -659,18 +658,18 @@ mod tests{
    {"id":"other","name":"Other","provider":"deepseek","base_url":"https://other.example/v1","api_key":"other-key","default_model_id":"first","models":[{"id":"first","profile":"deepseek-chat"},{"id":"second","profile":"deepseek-chat","base_url":"https://second.example/v1"}]}
   ]}});
   save_settings(&f.state,&json!({"project_id":f.pid,"settings":settings})).unwrap();
-  save_config(&c,&json!({"config":{"search_provider":"brave","search_api_key":"search-key","max_steps":7,"request_timeout_seconds":90}})).unwrap();
-  let selected=config_with_selection(&c,&json!({"channel_id":"other","model":"second"})).unwrap();
+  save_config(&f.state,&c,&json!({"config":{"search_provider":"brave","search_api_key":"search-key","max_steps":7,"request_timeout_seconds":90}})).unwrap();
+  let selected=config_with_selection(&c,&settings,&json!({"channel_id":"other","model":"second"})).unwrap();
   assert_eq!(endpoint(&selected,reasoning::Protocol::Chat).unwrap(),"https://second.example/v1/chat/completions");
   assert_eq!(selected["provider"],"deepseek");assert_eq!(selected["api_key"],"other-key");assert_eq!(selected["model"],"second");
   assert_eq!(selected["search_api_key"],"search-key");assert_eq!(selected["max_steps"],7);assert_eq!(selected["request_timeout_seconds"],90);
-  assert_eq!(config(&c).unwrap()["model"],"default-model");assert_eq!(setting(&c,"models").unwrap(),settings);
+  assert_eq!(config(&f.state,&c).unwrap()["model"],"default-model");assert_eq!(model_settings::load(&f.state).unwrap(),settings);
   for invalid in [json!({"channel_id":"missing","model":"second"}),json!({"channel_id":"default","model":"second"}),json!({"channel_id":42}),json!({"channel_id":"other","model":42})] {
-   assert!(config_with_selection(&c,&invalid).is_err());
+   assert!(config_with_selection(&c,&settings,&invalid).is_err());
   }
-  save_config(&c,&json!({"config":{"inherit_llm":false,"base_url":"https://own.example/v1","model":"own","api_key":"own-key"}})).unwrap();
-  assert_eq!(config_with_selection(&c,&json!({"channel_id":"other","model":"second"})).unwrap()["api_key"],"other-key");
-  let independent=config(&c).unwrap();assert_eq!(independent["model"],"own");assert_eq!(independent["api_key"],"own-key");
+  save_config(&f.state,&c,&json!({"config":{"inherit_llm":false,"base_url":"https://own.example/v1","model":"own","api_key":"own-key"}})).unwrap();
+  assert_eq!(config_with_selection(&c,&settings,&json!({"channel_id":"other","model":"second"})).unwrap()["api_key"],"other-key");
+  let independent=config(&f.state,&c).unwrap();assert_eq!(independent["model"],"own");assert_eq!(independent["api_key"],"own-key");
  }
  #[test]
  fn session_order_is_fixed_by_creation_even_after_activity_and_reload(){
@@ -850,7 +849,7 @@ mod tests{
  #[test]
  fn settings_inherit_without_exposing_secrets_and_blank_keys_are_preserved(){
   let f=Fixture::new();let initial=f.command("/agent/config",json!({})).unwrap();assert_eq!(initial["inherit_llm"],true);assert_eq!(initial["max_steps"],16);assert_eq!(initial["search_provider"],"duckduckgo");
-  let c=db(&f.state,&f.pid).unwrap();c.execute("INSERT INTO settings(key,value) VALUES('models',?)",[json!({"llm":{"url":"http://localhost:9000/v1","model":"local-tools","api_key":"private-llm-key"},"image":{"api_key":"private-image-key"}}).to_string()]).unwrap();
+  model_settings::save(&f.state,&json!({"llm":{"url":"http://localhost:9000/v1","model":"local-tools","api_key":"private-llm-key"},"image":{"api_key":"private-image-key"}})).unwrap();
   let cfg=f.command("/agent/config/save",json!({"config":{"search_api_key":"private-search-key","max_steps":2}})).unwrap();assert_eq!(cfg["inherit_llm"],true);assert_eq!(cfg["base_url"],"http://localhost:9000/v1");assert_eq!(cfg["has_api_key"],true);assert_eq!(cfg["has_search_api_key"],true);assert!(!cfg.to_string().contains("private-"));
   assert_eq!(f.command("/agent/config/save",json!({"config":{"search_api_key":""}})).unwrap()["has_search_api_key"],true);assert!(f.command("/agent/config/save",json!({"config":{"max_steps":0}})).is_err());
   let prompt=system_prompt(&f.state,&f.pid,true).unwrap();assert!(!prompt.contains("private-"));assert!(!prompt.contains("localhost"));assert!(prompt.contains("Agent test"));

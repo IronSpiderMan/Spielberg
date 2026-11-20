@@ -9,10 +9,11 @@ use tower_http::{cors::CorsLayer, services::ServeFile};
 type Shared = Arc<AppState>;
 pub fn default_data_dir() -> PathBuf {
     std::env::var_os("SPIELBERG_DATA_DIR").map(PathBuf::from)
-        .or_else(||dirs::data_local_dir().map(|p|installed_data_dir(&p)))
+        .or_else(|| dirs::home_dir().map(|home| home.join(".spielberg")))
+        .or_else(|| dirs::data_local_dir().map(|base| legacy_data_dir(&base)))
         .unwrap_or_else(||PathBuf::from("./spielberg-data"))
 }
-fn installed_data_dir(base: &Path) -> PathBuf {
+fn legacy_data_dir(base: &Path) -> PathBuf {
     let desktop = base.join("com.spielberg.studio");
     let standalone = base.join("Spielberg");
     // The desktop and development server must resolve the same project registry.
@@ -24,21 +25,31 @@ fn installed_data_dir(base: &Path) -> PathBuf {
     }
 }
 
+fn initialize_workspace(root: &Path) -> std::io::Result<()> {
+    if let Some(base) = dirs::data_local_dir().filter(|_| {
+        dirs::home_dir().is_some_and(|home| root == home.join(".spielberg"))
+    }) {
+        let previous = legacy_data_dir(&base);
+        storage::import_legacy_workspace(root, &previous, &base.join("com.manju.studio"))?;
+    }
+    storage::initialize_root(root)
+}
+
 #[cfg(test)]
 mod data_dir_tests {
     use super::*;
     #[test]
-    fn desktop_and_server_share_registry_with_standalone_fallback() {
+    fn detects_the_workspace_used_by_pre_dot_directory_installs() {
         let base = std::env::temp_dir().join(format!("spielberg-root-{}", Uuid::new_v4()));
         let desktop = base.join("com.spielberg.studio");
         let standalone = base.join("Spielberg");
-        assert_eq!(installed_data_dir(&base), desktop);
+        assert_eq!(legacy_data_dir(&base), desktop);
         fs::create_dir_all(&standalone).unwrap();
         fs::write(standalone.join("projects.json"), "[]").unwrap();
-        assert_eq!(installed_data_dir(&base), standalone);
+        assert_eq!(legacy_data_dir(&base), standalone);
         fs::create_dir_all(&desktop).unwrap();
         fs::write(desktop.join("projects.json"), "[]").unwrap();
-        assert_eq!(installed_data_dir(&base), desktop);
+        assert_eq!(legacy_data_dir(&base), desktop);
         fs::remove_dir_all(base).unwrap();
     }
 }
@@ -55,6 +66,7 @@ impl Backend {
         match std::env::var("SPIELBERG_BIND") {
             Ok(bind) => Self::start(root, &bind),
             Err(std::env::VarError::NotPresent) => {
+                initialize_workspace(&root)?;
                 let address = app_settings::configured_listener(&root).map_err(std::io::Error::other)?
                     .unwrap_or_else(|| SocketAddr::new(default_host, 8080));
                 Self::start_with_bind(root, &address.to_string(), false)
@@ -64,6 +76,7 @@ impl Backend {
     }
 
     pub fn start(root: PathBuf, bind: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        initialize_workspace(&root)?;
         Self::start_with_bind(root, bind, true)
     }
 
@@ -81,8 +94,8 @@ impl Backend {
             .map_err(|error| std::io::Error::new(error.kind(), format!("无法监听 {bind}：{error}")))?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
-        storage::initialize_root(&root)?;
         let state=Arc::new(AppState{root,guard:Arc::new(Mutex::new(()))});
+        model_settings::migrate(&state).map_err(std::io::Error::other)?;
         for p in registry(&state).map_err(std::io::Error::other)? {
             let pid=p["id"].as_str().ok_or_else(||std::io::Error::other("无效项目 ID"))?;
             match db(&state,pid) {

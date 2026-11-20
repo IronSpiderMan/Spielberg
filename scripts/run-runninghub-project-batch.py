@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import h3_prompt_workflow as h3_workflow
 PID = 'c085ccc6-2d5e-471c-83b0-ff9ff94fee23'
-DATA = Path.home() / 'Library/Application Support/com.spielberg.studio'
-DB = DATA / 'projects' / PID / 'spielberg.sqlite'
+DATA = Path(os.environ.get('SPIELBERG_DATA_DIR') or Path.home() / '.spielberg').expanduser()
+LEGACY_DATA = Path.home() / 'Library/Application Support/com.spielberg.studio'
 OUT = ROOT / 'output/runninghub-5090'
 BACKEND = 'http://127.0.0.1:8082'
 RH = 'http://127.0.0.1:8090'
@@ -33,6 +33,20 @@ PROVIDER = 'runninghub'
 NATIVE = 'http://zack-4090:8001'
 START = dt.datetime(2026, 10, 31, tzinfo=dt.timezone(dt.timedelta(hours=8)))
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def project_registration():
+    for root in (DATA, LEGACY_DATA):
+        registry = root / 'projects.json'
+        if registry.is_file():
+            for project in json.loads(registry.read_text()):
+                if project['id'] == PID:
+                    return project
+    path = LEGACY_DATA / 'projects' / PID
+    return {'id': PID, 'name': path.name, 'path': str(path), 'updated_at': '刚刚'}
+
+
+DB = Path(project_registration()['path']) / 'spielberg.sqlite'
 
 
 def save(path, value):
@@ -86,14 +100,34 @@ def start_services():
     else:
         start_runninghub()
         video_url = RH
-    start_backend()
-    settings = json.loads(rows("SELECT value FROM settings WHERE key='models'")[0]['value'])
-    if not (OUT / 'settings-before.json').exists():
-        save(OUT / 'settings-before.json', settings)
-        os.chmod(OUT / 'settings-before.json', 0o600)
-    settings['video'] = {**settings.get('video', {}), 'base_url': video_url, 'url': '', 'api_key': ''}
-    action('settings', {'settings': settings})
-    log(f'Spielberg 视频接口已切换：{video_url}，提供方 {PROVIDER}。')
+    start_backend(video_url)
+    log(f'批处理视频接口：{video_url}，提供方 {PROVIDER}。')
+
+
+def prepare_batch_workspace(video_url=None):
+    workspace = OUT / 'backend-workspace'
+    workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
+    save(workspace / 'projects.json', [project_registration()])
+    source = DATA / 'models.json'
+    if source.is_file():
+        settings = json.loads(source.read_text())
+    else:
+        old = rows("SELECT value FROM settings WHERE key='models'")
+        settings = json.loads(old[0]['value']) if old else {}
+    if video_url:
+        video = settings.setdefault('video', {})
+        video.update(base_url=video_url, url='', api_key='')
+        for channel in video.get('channels', []):
+            if channel.get('provider') == 'cast':
+                channel.update(base_url=video_url, api_key='')
+                channel.pop('operation_urls', None)
+                channel.pop('operation_api_keys', None)
+                for model in channel.get('models', []):
+                    model.pop('base_url', None)
+    destination = workspace / 'models.json'
+    save(destination, settings)
+    destination.chmod(0o600)
+    return workspace.resolve()
 
 
 def start_runninghub():
@@ -116,16 +150,25 @@ def start_runninghub():
     request(RH + '/v1/models', timeout=45)  # Live login check; no generation.
 
 
-def start_backend():
-    if not health(BACKEND):
+def start_backend(video_url=None):
+    workspace = prepare_batch_workspace(video_url)
+    service = OUT / 'backend-service.json'
+    if health(BACKEND):
+        if not service.is_file():
+            raise RuntimeError('8082 端口上的后端不是此批处理启动的独立服务。')
+        saved = json.loads(service.read_text())
+        if saved.get('workspace') != str(workspace):
+            raise RuntimeError('8082 端口上的后端未使用此批处理的工作室配置。')
+        os.kill(saved['pid'], 0)
+    else:
         binary = ROOT / 'backend/target/release/spielberg-backend'
         if not binary.is_file():
             raise RuntimeError('请先 cargo build --release --manifest-path backend/Cargo.toml')
         with (OUT / 'spielberg-backend.log').open('ab') as output:
             child = subprocess.Popen([str(binary)], cwd=ROOT,
-                                     env=dict(os.environ, SPIELBERG_BIND='127.0.0.1:8082', SPIELBERG_DATA_DIR=str(DATA)),
+                                     env=dict(os.environ, SPIELBERG_BIND='127.0.0.1:8082', SPIELBERG_DATA_DIR=str(workspace)),
                                      stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
-        save(OUT / 'backend-service.json', {'pid': child.pid})
+        save(service, {'pid': child.pid, 'workspace': str(workspace)})
     for _ in range(60):
         if health(BACKEND):
             # Open through the current API before reading the migrated tables directly.

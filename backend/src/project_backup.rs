@@ -98,7 +98,7 @@ fn rewrite_encoded_json(value:&mut Value,paths:&HashMap<String,String>,strip_sec
     }
 }
 
-pub fn export(c:&Connection,root:&Path,destination:&Path,name:&str,include_secrets:bool)->Result<Value,String> {
+fn export(c:&Connection,root:&Path,destination:&Path,name:&str,include_secrets:bool,workspace_models:Option<&Value>)->Result<Value,String> {
     catalog::no_running_jobs(c)?;
     if destination.exists(){return Err("备份目标已存在，请选择新的文件名称".into())}
     let parent=destination.parent().ok_or("备份目标无效")?.canonicalize().map_err(|e|e.to_string())?;
@@ -109,6 +109,9 @@ pub fn export(c:&Connection,root:&Path,destination:&Path,name:&str,include_secre
         let database=staging.join("spielberg.sqlite");
         c.execute("VACUUM INTO ?",[database.to_string_lossy().as_ref()]).map_err(|e|e.to_string())?;
         let copy=Connection::open(&database).map_err(|e|e.to_string())?;
+        if let Some(models) = workspace_models {
+            copy.execute("INSERT INTO settings(key,value) VALUES('models',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [models.to_string()]).map_err(|e|e.to_string())?;
+        }
         let mut paths=HashMap::new();
         // Include unregistered files too, so a full project backup is lossless.
         for source in catalog::files_under(&root.join("assets"))? {
@@ -206,18 +209,60 @@ pub fn command(s:&AppState,v:&Value,restore_backup:bool)->Result<Value,String> {
         let destination=app_settings::projects_directory(s)?.join(&id);
         let name=restore(Path::new(&strv(v,"path")?),&destination)?;
         let p=json!({"id":id,"name":format!("{name} · 恢复"),"path":destination,"updated_at":"刚刚"});
-        let mut all=registry(s)?;all.push(p.clone());save_registry(s,&all)?;
+        let registered = (|| {
+            let mut all = registry(s)?;
+            all.push(p.clone());
+            save_registry(s, &all)
+        })();
+        if let Err(error) = registered {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(error);
+        }
+        if let Err(error) = model_settings::seed_from_project(s, &destination) {
+            eprintln!("项目已恢复，导入模型配置失败：{error}");
+        }
         Ok(p)
     } else {
         let pid=project_id(v)?;
         let p=project(s,&pid)?;
-        export(&db(s,&pid)?,Path::new(&strv(&p,"path")?),Path::new(&strv(v,"path")?),&strv(&p,"name")?,v["include_api_keys"].as_bool().unwrap_or(false))
+        let workspace_models = model_settings::load(s)?;
+        export(&db(s,&pid)?,Path::new(&strv(&p,"path")?),Path::new(&strv(v,"path")?),&strv(&p,"name")?,v["include_api_keys"].as_bool().unwrap_or(false),Some(&workspace_models))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_exports_workspace_channels_and_only_seeds_an_unconfigured_workspace() {
+        let base = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let workspace = |name: &str| {
+            let root = base.join(name);
+            storage::initialize_root(&root).unwrap();
+            AppState { root, guard: Default::default() }
+        };
+        let source = workspace("source");
+        let target = workspace("target");
+        let project = create_project(&source, &json!({"name":"Test"})).unwrap();
+        let pid = project["id"].as_str().unwrap();
+        let models = json!({"llm":{"base_url":"https://models.example/v1","api_key":"source-key","model":"workspace-model"}});
+        model_settings::save(&source, &models).unwrap();
+        let archive = base.join("test.spielberg-backup");
+        command(&source, &json!({"path":archive,"project_id":pid}), false).unwrap();
+        assert!(db(&source, pid).unwrap().query_row("SELECT 1 FROM settings WHERE key='models'", [], |row| row.get::<_,i64>(0)).optional().unwrap().is_none());
+
+        command(&target, &json!({"path":archive}), true).unwrap();
+        let imported = model_settings::load(&target).unwrap();
+        assert_eq!(imported["llm"]["model"], "workspace-model");
+        assert_eq!(imported["llm"]["api_key"], "");
+        let saved = json!({"llm":{"base_url":"https://other.example/v1","model":"local-model"}});
+        model_settings::save(&target, &saved).unwrap();
+        command(&target, &json!({"path":archive}), true).unwrap();
+        assert_eq!(model_settings::load(&target).unwrap(), saved);
+        fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn backup_roundtrip_preserves_files_relations_trash_and_remaps_history() {
         let base=std::env::temp_dir().join(Uuid::new_v4().to_string());let root=base.join("original");
@@ -247,7 +292,7 @@ mod tests {
         c.execute("INSERT INTO screenplays(title,content,format,created_at,updated_at,episode_id) VALUES('分镜',?,'csv','1','1',1)",[&shot_csv]).unwrap();
         c.execute("INSERT INTO clip_canvases VALUES(1,?,3)",[board.to_string()]).unwrap();
         c.execute("INSERT INTO clip_canvas_sources VALUES(1,1)",[]).unwrap();
-        let backup=base.join("portable.spielberg-backup");export(&c,&root,&backup,"Test",false).unwrap();
+        let backup=base.join("portable.spielberg-backup");export(&c,&root,&backup,"Test",false,None).unwrap();
         let extracted=base.join("extracted");unpack_archive(&backup,&extracted).unwrap();
         let copy=Connection::open(extracted.join("spielberg.sqlite")).unwrap();
         let portable:String=copy.query_row("SELECT messages FROM agent_sessions",[],|r|r.get(0)).unwrap();
@@ -284,7 +329,7 @@ mod tests {
         assert_eq!(c.query_row("SELECT content FROM screenplays WHERE format='csv'",[],|r|r.get::<_,String>(0)).unwrap(),shot_csv);
         let history:String=restored_db.query_row("SELECT result_json FROM background_jobs",[],|r|r.get(0)).unwrap();assert!(!history.contains(root.to_string_lossy().as_ref()));assert!(history.contains(restored.to_string_lossy().as_ref()));
         assert!(restored.join("assets/unregistered.txt").is_file());
-        let full=base.join("private.spielberg-backup");export(&c,&root,&full,"Test",true).unwrap();
+        let full=base.join("private.spielberg-backup");export(&c,&root,&full,"Test",true,None).unwrap();
         let full_extracted=base.join("full-extracted");unpack_archive(&full,&full_extracted).unwrap();
         let full_db=Connection::open(full_extracted.join("spielberg.sqlite")).unwrap();assert!(full_db.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get::<_,String>(0)).unwrap().contains("secret-value"));
         drop(full_db);drop(copy);drop(c);drop(restored_db);fs::remove_dir_all(base).unwrap();
@@ -294,8 +339,8 @@ mod tests {
         let base=std::env::temp_dir().join(Uuid::new_v4().to_string());let root=base.join("original");fs::create_dir_all(root.join("assets")).unwrap();
         let c=Connection::open(root.join("spielberg.sqlite")).unwrap();migrate(&c).unwrap();
         c.execute("INSERT INTO media(name,path,kind,created_at) VALUES('missing','/does-not-exist','image','1')",[]).unwrap();
-        let backup=base.join("backup.spielberg-backup");assert!(export(&c,&root,&backup,"Test",false).is_err());assert!(!backup.exists());
-        c.execute("DELETE FROM media",[]).unwrap();export(&c,&root,&backup,"Test",false).unwrap();
+        let backup=base.join("backup.spielberg-backup");assert!(export(&c,&root,&backup,"Test",false,None).is_err());assert!(!backup.exists());
+        c.execute("DELETE FROM media",[]).unwrap();export(&c,&root,&backup,"Test",false,None).unwrap();
         let extracted=base.join("extracted");unpack_archive(&backup,&extracted).unwrap();
         let tampered=Connection::open(extracted.join("spielberg.sqlite")).unwrap();tampered.execute("INSERT INTO media(name,path,kind,created_at) VALUES('bad','assets/../../outside','image','1')",[]).unwrap();drop(tampered);
         let target=base.join("restore");assert!(restore(&extracted,&target).is_err());assert!(!target.exists());
@@ -316,7 +361,7 @@ pub(crate) fn relocate(s:&AppState,v:&Value)->Result<Value,String> {
     let staging=parent.join(format!(".spielberg-transfer-{}",Uuid::new_v4()));
     let result=(||{
         let c=db(s,&id)?;
-        export(&c,&source,&staging,items[index]["name"].as_str().unwrap_or("项目"),true)?;
+        export(&c,&source,&staging,items[index]["name"].as_str().unwrap_or("项目"),true,None)?;
         restore(&staging,&destination)?;
         items[index]["path"]=json!(destination);
         items[index]["updated_at"]=json!("刚刚");

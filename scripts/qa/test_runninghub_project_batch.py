@@ -11,6 +11,29 @@ batch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(batch)
 
 
+def test_batch_workspace_overrides_only_its_own_model_copy(monkeypatch, tmp_path):
+    main_workspace = tmp_path / 'studio'
+    monkeypatch.setattr(batch, 'DATA', main_workspace)
+    monkeypatch.setattr(batch, 'OUT', tmp_path / 'out')
+    project = {'id': batch.PID, 'name': 'Project', 'path': str(tmp_path / 'project')}
+    monkeypatch.setattr(batch, 'project_registration', lambda: project)
+    main_models = {'video': {'default_channel_id': 'cast', 'channels': [{
+        'id': 'cast', 'provider': 'cast', 'base_url': 'https://studio.example',
+        'api_key': 'studio-key', 'models': [{'id': 'video', 'base_url': 'https://studio.example'}],
+    }]}}
+    config = main_workspace / 'models.json'
+    batch.save(config, main_models)
+
+    workspace = batch.prepare_batch_workspace('https://batch.example')
+    settings = json.loads((workspace / 'models.json').read_text())
+    channel = settings['video']['channels'][0]
+    assert channel['base_url'] == 'https://batch.example'
+    assert channel['api_key'] == ''
+    assert 'base_url' not in channel['models'][0]
+    assert json.loads((workspace / 'projects.json').read_text()) == [project]
+    assert json.loads(config.read_text()) == main_models
+
+
 def test_never_submits_before_midnight(monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['batch', '--run'])
     monkeypatch.setattr(batch, 'check', lambda: [])

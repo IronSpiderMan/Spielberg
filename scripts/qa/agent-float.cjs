@@ -464,7 +464,7 @@ const close = async server => { server.closeAllConnections(); await new Promise(
     const appearanceTab = speechSettings.getByRole('tab', { name: '浮标与交互', exact: true });
     const settingsBody = speechSettings.locator('.settings-agent-body');
     assert.equal(await speechTab.getAttribute('aria-selected'), 'true');
-    await speechSettings.getByRole('radiogroup', { name: 'ASR 识别方式' }).getByRole('radio', { name: '项目 ASR 渠道', exact: true }).check();
+    await speechSettings.getByRole('radiogroup', { name: 'ASR 识别方式' }).getByRole('radio', { name: '工作室 ASR 渠道', exact: true }).check();
     const selectModel = async kind => {
       await speechSettings.getByRole('button', { name: `${kind}渠道与模型`, exact: true }).click();
       const choices = page.getByRole('dialog', { name: `${kind}渠道与模型`, exact: true });

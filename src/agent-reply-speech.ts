@@ -80,7 +80,7 @@ export function useAgentReplySpeech(projectId: string | undefined, preferences: 
     try {
       const choice = provider === "cloud" ? generationChoice(settings, "tts", { channel_id, model }, "tts") : undefined;
       if (provider === "cloud" && !choice) throw new Error("请在「Agent 悬浮按钮」设置中选择有效的 TTS 渠道与模型。");
-      if (provider === "system" && !("speechSynthesis" in window)) throw new Error("当前环境不支持系统朗读，请在设置中选择项目 TTS 渠道。");
+      if (provider === "system" && !("speechSynthesis" in window)) throw new Error("当前环境不支持系统朗读，请在设置中选择工作室 TTS 渠道。");
       const cacheKey = JSON.stringify([projectId, provider, selectionPayload(choice), voice, speed, text]);
       if (cached.current?.key !== cacheKey) cached.current = { key: cacheKey, chunks: [] };
       for (const [index, chunk] of speechChunks(text, provider === "system" ? 240 : Math.min(3500, choice?.capabilities.max_text || 3500)).entries()) {
@@ -99,7 +99,7 @@ export function useAgentReplySpeech(projectId: string | undefined, preferences: 
             controller.signal.addEventListener("abort", aborted, { once: true });
             speech.onstart = () => { if (current()) setState("speaking"); };
             speech.onend = () => { cleanup(); utterance.current = null; resolve(); };
-            speech.onerror = event => { cleanup(); utterance.current = null; reject(new Error(event.error === "not-allowed" ? "播放被拦截，请点击「朗读回复」重试。" : "系统朗读失败，请重试或切换项目 TTS 渠道。")); };
+            speech.onerror = event => { cleanup(); utterance.current = null; reject(new Error(event.error === "not-allowed" ? "播放被拦截，请点击「朗读回复」重试。" : "系统朗读失败，请重试或切换工作室 TTS 渠道。")); };
             window.speechSynthesis.speak(speech);
           });
         } else {

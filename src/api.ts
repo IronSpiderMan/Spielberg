@@ -24,6 +24,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const data: Payload = options.body ? JSON.parse(String(options.body)) : {};
   const method = options.method || "GET";
   if (path === "/projects" && method === "GET") return jsonRequest<T>("/api/v1/projects", "GET");
+  if (path === "/projects" && method === "POST") return jsonRequest<T>("/api/v1/projects", "POST", { name: data.name, directory: data.directory });
   if (path === "/media/list") {
     const { project_id, ...filters } = data;
     return jsonRequest<T>(`${projectPath(project_id, "media")}?${query(filters)}`, "GET");

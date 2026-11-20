@@ -1,5 +1,6 @@
 import { confirmAction } from "./components/ConfirmAction";
 import {
+Alert,
 Button,
 Card,
 Form,
@@ -41,6 +42,7 @@ const logoSrc = "/spielberg-logo-s.png";
 import type { AssetUsage } from "./AssetLibrary";
 import { api,Media,post,Project,Clip,Snapshot } from "./core";
 import { confirmDiscard,EditGuardContext } from "./edit-guard";
+import { isLocalDesktop } from "./transport";
 import "./creation.css";
 import "./assets.css";
 import "./layout.css";
@@ -148,9 +150,7 @@ function App() {
   useEffect(() => { contentRef.current?.scrollTo({top: 0}); }, [page, sceneEditing, active?.id]);
   const [creating, setCreating] = useState(false);
   const [listenerSettingsOpen, setListenerSettingsOpen] = useState(false);
-  const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(true);
-  const [creatingProject, setCreatingProject] = useState(false);
   const loadVersion = useRef(0);
   const editorDirty = useRef(false);
   const registerDirty = useCallback((dirty: boolean) => { editorDirty.current = dirty; }, []);
@@ -258,22 +258,6 @@ function App() {
     document.addEventListener("visibilitychange",resume);window.addEventListener("focus",resume);
     return()=>{disposed=true;clearTimeout(timer);document.removeEventListener("visibilitychange",resume);window.removeEventListener("focus",resume);};
   },[active?.id,refresh]);
-  const create = async () => {
-    if (!newName.trim()) {
-      Message.warning("请输入项目名称");
-      return;
-    }
-    if (creatingProject) return;
-    setCreatingProject(true);
-    try {
-      const p = await post<Project>("/projects",{name:newName.trim()});
-      await load(p.id);
-      setCreating(false);
-      setNewName("");
-      Message.success("漫剧项目已创建");
-    } catch (e) { Message.error(String(e)); }
-    finally { setCreatingProject(false); }
-  };
   const openProject = () => leaveEditor(() => { void (async () => {
     try {
     const chosen = await open({
@@ -294,6 +278,11 @@ function App() {
     }
     await load(id);
   };
+  const createDialog = creating && <CreateProjectDialog onCancel={() => setCreating(false)} onCreated={project => {
+    setCreating(false);
+    Message.success("漫剧项目已创建");
+    void load(project.id).catch(error => Message.error(`项目已创建，但打开失败：${error instanceof Error ? error.message : String(error)}`));
+  }} />;
   if (busy)
     return (
       <div className="splash">
@@ -311,30 +300,7 @@ function App() {
           {listenerSettingsOpen && <Suspense fallback={<Spin />}><ListenerSettings onDirtyChange={registerDirty} /></Suspense>}
         </Modal>
         {agentFloat.visible && <AgentFloatButton appearance={agentFloat} project={null} reload={refresh} onOpenSession={() => {}} />}
-        <Modal
-          title="创建项目"
-          visible={creating}
-          onCancel={() => !creatingProject && setCreating(false)}
-          onOk={create}
-          okText="创建项目"
-          confirmLoading={creatingProject}
-          maskClosable={!creatingProject}
-        >
-          <Form layout="vertical">
-            <Form.Item label="项目名称" required>
-              <Input
-                value={newName}
-                onChange={setNewName}
-                placeholder="为你的故事起个名字"
-                aria-label="项目名称"
-                maxLength={100}
-                disabled={creatingProject}
-                onPressEnter={create}
-                autoFocus
-              />
-            </Form.Item>
-          </Form>
-        </Modal>
+        {createDialog}
       </>
     );
   const locateAsset=(usage:AssetUsage)=>leaveEditor(()=>{
@@ -539,16 +505,71 @@ function App() {
         })} />}
       </Layout>
 
-      <Modal title="创建项目" visible={creating} onCancel={() => !creatingProject && setCreating(false)}
-        onOk={create} okText="创建项目" confirmLoading={creatingProject} maskClosable={!creatingProject}>
-        <Form layout="vertical"><Form.Item label="项目名称" required>
-          <Input value={newName} onChange={setNewName} placeholder="为你的故事起个名字" aria-label="项目名称" maxLength={100} autoFocus
-            disabled={creatingProject} onPressEnter={create}/>
-        </Form.Item></Form>
-      </Modal>
+      {createDialog}
     </Layout>
     </EditGuardContext.Provider>
   );
+}
+
+function CreateProjectDialog({ onCancel, onCreated }: { onCancel: () => void; onCreated: (project: Project) => void }) {
+  const [name, setName] = useState("");
+  const [directory, setDirectory] = useState<string>();
+  const [defaultDirectory, setDefaultDirectory] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const submittingRef = useRef(false);
+  const selectedDirectory = directory?.trim() ? directory : undefined;
+  useEffect(() => {
+    let cancelled = false;
+    void post<{ projects_directory: string }>("/app/settings/load").then(config => {
+      if (!cancelled) setDefaultDirectory(config.projects_directory);
+    }).catch(() => {
+      if (!cancelled) setDefaultDirectory("");
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const chooseDirectory = async () => {
+    try {
+      const chosen = await open({ directory: true, multiple: false, title: "选择项目保存位置", defaultPath: selectedDirectory || defaultDirectory || undefined });
+      if (typeof chosen === "string") setDirectory(chosen);
+    } catch (error) { Message.error(String(error)); }
+  };
+  const submit = async () => {
+    if (submittingRef.current) return;
+    const projectName = name.trim();
+    if (!projectName) { setError("请输入项目名称"); return; }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    let project: Project;
+    try {
+      project = await post<Project>("/projects", { name: projectName, directory: selectedDirectory });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+      setSubmitting(false);
+      submittingRef.current = false;
+      return;
+    }
+    onCreated(project);
+  };
+  return <Modal title="创建项目" visible onCancel={() => !submittingRef.current && onCancel()}
+    onOk={submit} okText="创建项目" confirmLoading={submitting} maskClosable={!submitting} cancelButtonProps={{ disabled: submitting }}>
+    <Form layout="vertical">
+      <Form.Item label="项目名称" required>
+        <Input value={name} onChange={setName} placeholder="为你的故事起个名字" aria-label="项目名称"
+          maxLength={100} autoFocus disabled={submitting} onPressEnter={submit} />
+      </Form.Item>
+      <Form.Item label="保存位置" extra={isLocalDesktop ? "将在所选位置创建以项目名称命名的子文件夹。" : "填写后端服务器上的绝对路径，项目会保存在以项目名称命名的子文件夹中。"}>
+        <div className="project-directory-input">
+          <Input value={directory ?? defaultDirectory ?? ""} onChange={setDirectory} aria-label="项目保存位置"
+            placeholder={defaultDirectory === undefined ? "正在读取默认目录…" : defaultDirectory || "使用工作室默认目录"}
+            disabled={submitting} onPressEnter={submit} />
+          {isLocalDesktop && <Button icon={<FolderOpen size={16} />} disabled={submitting} onClick={() => void chooseDirectory()}>选择文件夹</Button>}
+        </div>
+      </Form.Item>
+      {error && <Alert type="error" content={error} />}
+    </Form>
+  </Modal>;
 }
 
 function Welcome({
@@ -567,7 +588,7 @@ function Welcome({
       <div className="welcome-card">
         <div className="welcome-brand"><img className="hero-logo" src={logoSrc} alt="" /><div><b>Spielberg</b><span>AI COMIC STUDIO</span></div></div>
         <h1>把灵感，剪成一部漫剧</h1>
-        <p>资产、分镜、视觉素材与生成模型都归于一个本地项目。</p>
+        <p>在本地项目里管理资产、分镜和视觉素材。</p>
         <div className="welcome-actions">
           <Button
             type="primary"

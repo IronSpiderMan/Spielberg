@@ -66,7 +66,7 @@ export function GenerationChannelsSettings({ kind, settings, onChange, disabled 
   return <div className="generation-channels-settings settings-channel-workspace">
     <div className="settings-channel-layout">
       <aside className="settings-channel-sidebar" aria-label={`${label}渠道列表`}>
-        <div className="settings-service-heading"><div className="settings-channel-list-heading"><h3>{kind === "llm" ? "统一渠道配置" : `${label}生成渠道`}</h3><span>{query.trim() ? `${filtered.length} / ${channels.length}` : channels.length}</span><Button className="settings-add-channel" aria-label={`添加${label}渠道`} title={`添加${label}渠道`} size="small" icon={<Plus size={14} />} disabled={disabled} onClick={add} /></div><p>服务渠道 · 当前项目</p></div>
+        <div className="settings-service-heading"><div className="settings-channel-list-heading"><h3>{kind === "llm" ? "统一渠道配置" : `${label}生成渠道`}</h3><span>{query.trim() ? `${filtered.length} / ${channels.length}` : channels.length}</span><Button className="settings-add-channel" aria-label={`添加${label}渠道`} title={`添加${label}渠道`} size="small" icon={<Plus size={14} />} disabled={disabled} onClick={add} /></div><p>服务渠道 · 工作室共享</p></div>
         <Input aria-label={`搜索${label}渠道`} value={query} onChange={setQuery} allowClear prefix={<Search size={14} />} placeholder="搜索渠道或模型" />
         <div className="settings-channel-list" ref={listRef}>
           {filtered.map((channel, index) => <button key={channel.id} type="button" className="settings-channel-option" title={channel.name || "未命名渠道"} aria-pressed={selected?.id === channel.id} tabIndex={0} onClick={() => setSelectedId(channel.id)} >
@@ -119,7 +119,7 @@ function ChannelEditor({ kind, channel, isDefault, disabled, onChange, onDefault
     </Space></div>
     <Form layout="vertical" disabled={disabled}>
       <div className="settings-connection-card">
-      <div className="settings-card-heading"><h4>连接设置</h4><span className="settings-scope">当前项目</span></div>
+      <div className="settings-card-heading"><h4>连接设置</h4><span className="settings-scope">工作室共享</span></div>
       <div className="generation-channel-config">
         <Form.Item label="渠道名称"><Input aria-label={`${label}渠道名称`} value={channel.name} onChange={name => change({ name })} /></Form.Item>
         <Form.Item label="接口类型"><Select aria-label={`${label}渠道接口类型`} value={channel.provider} options={[

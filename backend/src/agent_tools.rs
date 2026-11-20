@@ -242,11 +242,7 @@ pub(super) fn execute(state: &AppState, pid: &str, name: &str, args: &Value, web
                 "resource/text/read" => resource_text(state,pid,&data),
                 "project/config/read" | "project/timelines/read" | "project/config/update" | "project/document/read" | "project/document/save" | "project/document/delete" => project_configuration(state,pid,operation,&data),
                 "project/rename" => rest::crud(state,"PATCH",&format!("projects/{pid}"),json!({"name":data["name"]})).map_err(|e|e.1),
-                "settings/read" => {
-                    let _lock=state.guard.lock().map_err(|_|"数据锁不可用")?;
-                    let raw:Option<String>=db(state,pid)?.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-                    Ok(raw.and_then(|v|serde_json::from_str(&v).ok()).unwrap_or_else(||json!({})))
-                },
+                "settings/read" => model_settings::load(state),
                 "projects/backup" => backup(state,pid),
                 "media/purge" if data["confirm_permanent_delete"]!=true => Err("永久删除需要用户明确要求，并设置 confirm_permanent_delete=true".into()),
                 _ => rest::action(state,&format!("/{operation}"),data).map_err(|e|e.1)
@@ -497,7 +493,7 @@ fn describe(operation:Option<&str>)->Value {
         "media/video-frame":{"required":{"clip_id":"clip ID","media_id":"video belonging to the clip","frame":"first/last"},"effect":"Creates an image media file from a video frame."},
         "storage/scan":{"effect":"Lists unregistered files under the project media directory (assets/) and thumbnail cache size."},
         "storage/cleanup":{"optional":{"files":"exact file paths returned by storage/scan, moved into recycle bin","clear_cache":"boolean; deletes regenerable thumbnail cache"}},
-        "settings/read":{"effect":"Read model configuration; credentials and URL query parameters are hidden. Ask user to configure missing services in Settings."},
+        "settings/read":{"effect":"Read shared studio model configuration; credentials and URL query parameters are hidden. Ask user to configure missing services in Settings."},
         "tasks":{"optional":{"status":"all/running/completed/failed","limit":"1..100","before":"next_cursor object from previous result"}},
         "projects/backup":{"effect":"Creates downloadable project backup with credentials excluded. Returns download URL; caller cannot select filesystem path."}
     });

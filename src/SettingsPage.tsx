@@ -141,7 +141,7 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
       <div className="page-intro"><h1>工作室设置</h1><p>管理 AI 创作服务与工作室偏好。</p></div>
       <div className="settings-save-actions">
         <span className="settings-save-state" data-dirty={dirty} role="status" aria-live="polite">{saving ? <><LoaderCircle size={14} className="settings-saving-icon" />正在保存配置…</> : dirty ? <><i />渠道配置有未保存更改</> : <><Check size={14} />渠道配置已保存</>}</span>
-        <Button type="primary" icon={<Save size={15} />} loading={saving} disabled={!dirty} title="保存文本、图片、视频与语音的所有渠道配置" onClick={() => void save()}>保存配置</Button>
+        <Button type="primary" icon={<Save size={15} />} loading={saving} disabled={!dirty} title="保存所有项目共享的渠道配置" onClick={() => void save()}>保存配置</Button>
       </div>
     </div>
     {saveError && <div className="settings-feedback" role="alert"><AlertCircle size={16} /><div><strong>配置未能保存，修改已保留</strong><p>{saveError}</p></div></div>}
@@ -176,13 +176,13 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
       </div>
       <div ref={agentScrollRef} className="settings-agent-body">
         <section id="agent-settings-speech" role="tabpanel" aria-labelledby="agent-settings-tab-speech" className="settings-agent-subpanel" hidden={agentSection !== "speech"}>
-          <div className="settings-agent-section-intro"><h3>语音服务</h3><p>按当前项目保存在本机。项目渠道需先配置并保存，再在这里选择。</p></div>
+          <div className="settings-agent-section-intro"><h3>语音服务</h3><p>识别与朗读偏好按项目保存在本机，可选用工作室共享的语音渠道。</p></div>
           <div className="settings-agent-speech-grid">
             <section className="settings-agent-speech-card" aria-label="浮标 ASR 设置">
               <header className="settings-agent-card-heading"><Mic size={18} /><div><h4>语音识别 ASR</h4><p>把你的语音转为指令</p></div></header>
               <div className="settings-agent-card-body">
                 <div className="settings-agent-field"><span>识别方式</span><div className="settings-agent-float-actions" role="radiogroup" aria-label="ASR 识别方式">
-                  {([{ value: "system", label: "系统识别" }, { value: "cloud", label: "项目 ASR 渠道" }] as const).map(option => (
+                  {([{ value: "system", label: "系统识别" }, { value: "cloud", label: "工作室 ASR 渠道" }] as const).map(option => (
                     <label key={option.value}><input type="radio" name="agent-float-asr-provider" value={option.value} checked={agentSpeech.asr.provider === option.value}
                       onChange={() => setAgentSpeech({ ...agentSpeech, asr: { ...agentSpeech.asr, provider: option.value } })} /><span>{option.label}</span></label>
                   ))}
@@ -191,7 +191,7 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
                   <GenerationSelector compact settings={data.settings} kind="asr" operation="asr" value={agentSpeech.asr}
                     onChange={next => setAgentSpeech({ ...agentSpeech, asr: { ...agentSpeech.asr, ...next } })} />
                   {!asrChoice ? <div className="settings-agent-speech-notice" role="status"><p>{agentSpeech.asr.channel_id || agentSpeech.asr.model ? "所选 ASR 渠道或模型已不可用，请重新选择。" : "还没有可用的 ASR 渠道和模型。"}</p><Button size="small" type="text" onClick={() => selectCategory("asr")}>配置语音识别渠道</Button></div>
-                    : <p className="settings-agent-speech-hint">{!agentSpeech.asr.channel_id && !agentSpeech.asr.model ? "使用项目已保存的默认渠道和模型。" : "使用所选渠道识别录音。"}</p>}
+                    : <p className="settings-agent-speech-hint">{!agentSpeech.asr.channel_id && !agentSpeech.asr.model ? "使用工作室的默认渠道和模型。" : "使用所选渠道识别录音。"}</p>}
                 </div></div> : <p className="settings-agent-speech-hint">使用系统中文识别，无需配置渠道；首次使用需授权麦克风与语音识别。</p>}
               </div>
             </section>
@@ -199,7 +199,7 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
               <header className="settings-agent-card-heading"><Volume2 size={18} /><div><h4>回复朗读 TTS</h4><p>用选定声音朗读回复</p></div></header>
               <div className="settings-agent-card-body">
                 <div className="settings-agent-field"><span>朗读方式</span><div className="settings-agent-float-actions" role="radiogroup" aria-label="TTS 朗读方式">
-                  {([{ value: "system", label: "系统朗读" }, { value: "cloud", label: "项目 TTS 渠道" }] as const).map(option => (
+                  {([{ value: "system", label: "系统朗读" }, { value: "cloud", label: "工作室 TTS 渠道" }] as const).map(option => (
                     <label key={option.value}><input type="radio" name="agent-float-tts-provider" value={option.value} checked={agentSpeech.tts.provider === option.value}
                       onChange={() => setAgentSpeech({ ...agentSpeech, tts: { ...agentSpeech.tts, provider: option.value } })} /><span>{option.label}</span></label>
                   ))}
@@ -208,7 +208,7 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
                   <GenerationSelector compact settings={data.settings} kind="tts" operation="tts" value={agentSpeech.tts}
                     onChange={next => setAgentSpeech({ ...agentSpeech, tts: { ...agentSpeech.tts, ...next, voice: "", speed: 1 } })} />
                   {!ttsChoice ? <div className="settings-agent-speech-notice" role="status"><p>{agentSpeech.tts.channel_id || agentSpeech.tts.model ? "所选 TTS 渠道或模型已不可用，请重新选择。" : "还没有可用的 TTS 渠道和模型。"}</p><Button size="small" type="text" onClick={() => selectCategory("tts")}>配置语音合成渠道</Button></div>
-                    : !agentSpeech.tts.channel_id && !agentSpeech.tts.model && <p className="settings-agent-speech-hint">使用项目已保存的默认渠道和模型。</p>}
+                    : !agentSpeech.tts.channel_id && !agentSpeech.tts.model && <p className="settings-agent-speech-hint">使用工作室的默认渠道和模型。</p>}
                 </div></div>}
                 <div className="settings-agent-voice-fields">
                   {agentSpeech.tts.provider === "cloud" ? <label><span>音色 ID</span><Input aria-label="TTS 音色 ID" value={agentSpeech.tts.voice} maxLength={256} disabled={!ttsChoice}
@@ -261,7 +261,7 @@ export default function SettingsPage({ data, reload, agentFloat, onAgentFloatCha
     </div>
     <div id="settings-panel-storage" role="tabpanel" aria-labelledby="settings-tab-storage" className="studio-settings-panel settings-shared-panel" hidden={category !== "storage"}>
       <div className="settings-shared-section settings-storage" aria-busy={loadingDirectory || savingDirectory}>
-        <div className="setting-heading"><div className="settings-panel-title"><h3>项目存储</h3><span className="settings-scope">工作室共享</span></div><p>设置新建和恢复项目的默认保存位置。</p></div>
+        <div className="setting-heading"><div className="settings-panel-title"><h3>项目存储</h3><span className="settings-scope">工作室共享</span></div><p>设置新建和恢复项目的默认保存位置。创建时也可以选择其他目录。</p></div>
         {loadingDirectory && <p className="settings-directory-loading" role="status"><LoaderCircle size={14} className="settings-saving-icon" />正在读取项目存储路径…</p>}
         {directoryError && <div className="settings-feedback" role="alert"><AlertCircle size={16} /><div><strong>{savedDirectory === null ? "无法读取项目存储路径" : "项目路径未能保存"}</strong><p>{directoryError}</p></div>{savedDirectory === null && <Button size="small" loading={loadingDirectory} onClick={() => void loadDirectory()}>重新加载</Button>}</div>}
         <Form layout="vertical" disabled={directoryUnavailable}>

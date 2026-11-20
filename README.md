@@ -70,7 +70,7 @@ VITE_API_BASE_URL=https://api.example.com npm run build
 | 设置 | 含义 |
 |---|---|
 | `SPIELBERG_BIND` | 覆盖已保存的监听地址，设置此变量时界面中的端口设置为只读 |
-| `SPIELBERG_DATA_DIR` | 数据目录；服务器默认系统本地数据目录下的 `Spielberg`，桌面默认原 Tauri 应用数据目录 |
+| `SPIELBERG_DATA_DIR` | 覆盖工作室数据目录。桌面端和后端默认使用运行账户的 `~/.spielberg/` |
 | `SPIELBERG_ALLOWED_ORIGINS` | 允许的跨域前端来源，逗号分隔；默认允许本地 Vite 的 1420 端口和 Tauri 页面源 |
 | `VITE_API_BASE_URL` | 独立前端的后端源地址；同源托管和本地代理无需设置 |
 | `SPIELBERG_DEV_PROXY_TARGET` | 单独运行 Vite 时可指定代理目标；`npm run dev` 会自动跟随后端实际地址 |
@@ -83,7 +83,7 @@ VITE_API_BASE_URL=https://api.example.com npm run build
 
 浮标拖动后自动贴边，聚焦浮标后可用方向键调整位置，也可在设置中重置到右下角。面板会自适应可用空间，避免遮挡浮标；支持 Markdown 回复、Enter 发送、Shift+Enter 换行、查看执行结果和打开完整对话。位置保存在本机，对话与文字草稿按项目保存；使用已配置的 Agent / 默认 LLM 模型，执行后的项目内容会自动刷新。
 
-在「设置 → Agent 悬浮按钮 → 语音服务」中分别配置 ASR 识别与 TTS 朗读，选择系统能力或项目渠道，并为项目渠道指定模型。渠道需先在「语音识别」/「语音合成」分类配置并保存；未指定模型时沿用项目默认配置，已指定的渠道或模型被删除后会明确提示重新选择。TTS 默认使用项目渠道，音色 ID 留空使用模型默认音色；支持语速的模型及系统朗读可调整语速，系统朗读使用默认中文音色。切换 TTS 模型会重置音色和语速。点击「试听声音」可直接检查当前配置；切换设置分类或开始录音会停止试听。外观与点击习惯集中在「浮标与交互」，分组导航固定显示。
+在「设置 → Agent 悬浮按钮 → 语音服务」中分别配置 ASR 识别与 TTS 朗读，选择系统能力或工作室渠道，并为渠道指定模型。渠道需先在「语音识别」/「语音合成」分类配置并保存；未指定模型时使用工作室默认配置，已指定的渠道或模型被删除后会明确提示重新选择。TTS 默认使用工作室渠道，音色 ID 留空使用模型默认音色；支持语速的模型及系统朗读可调整语速，系统朗读使用默认中文音色。切换 TTS 模型会重置音色和语速。点击「试听声音」可直接检查当前配置；切换设置分类或开始录音会停止试听。外观与点击习惯集中在「浮标与交互」，分组导航固定显示。
 
 本机网络中的 Kokoro 服务示例：Base URL 为 `http://zack-4090:8880/v1`，模型 ID 为 `kokoro`，音色 ID 为 `zm_yunxi`。音色 ID 不应填入模型 ID。HTTP 服务误填为 HTTPS 可能出现 `record overflow`、`wrong version number` 等连接错误，应核对服务实际协议后修正 Base URL。
 
@@ -97,7 +97,7 @@ macOS 10.15+ 桌面版使用系统 Speech 与麦克风能力，首次使用需�
 
 「工作室设置」可分别管理多个图片、视频和 TTS 渠道。每个渠道有独立名称、接口地址、API Key、模型列表和默认模型；也可设置默认渠道。旧项目的单组配置会兼容转换为「原图片渠道」「原视频渠道」，保留原地址、Key 和不同生成方式的旧接口。
 
-- 统一渠道配置：LLM 支持 OpenAI、DeepSeek 和 Qwen Token Plan，可添加多个渠道及预设/自定义模型，分别设置默认渠道与默认模型。分镜生成、Prompt 优化及沿用项目配置的 Agent 共用默认选择；旧版 LLM 地址、密钥和模型自动兼容为「原 LLM 渠道」。切换渠道类型会重置该渠道的地址、密钥和模型，保存后生效。
+- 统一渠道配置：LLM 支持 OpenAI、DeepSeek 和 Qwen Token Plan，可添加多个渠道及预设/自定义模型，分别设置默认渠道与默认模型。分镜生成、Prompt 优化及继承渠道配置的 Agent 共用工作室默认选择；旧版 LLM 地址、密钥和模型自动兼容为「原 LLM 渠道」。切换渠道类型会重置该渠道的地址、密钥和模型，保存后生效。
 - 分镜和 Prompt 优化使用 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)。Agent 对已支持思考档位的 OpenAI 官方模型使用 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)。[DeepSeek](https://api-docs.deepseek.com/) 默认地址为 `https://api.deepseek.com`。[Qwen Token Plan](https://platform.qianwenai.com/docs/token-plan/overview) 使用专属 Key 和 `https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`。
 - 图片渠道：OpenAI 兼容图片接口、千问 Token Plan；已有 CAST 图片配置继续兼容。OpenAI 可添加自定义模型 ID 与名称；千问预设包含 `qwen-image-3.0-pro`、`wan2.7-image` 和 `wan2.7-image-pro`。
 - 视频渠道：RunningHub / ComfyUI 兼容接口、千问 Token Plan。千问预设包含 `wan3.0-video`、`happyhorse-1.1-t2v`、`happyhorse-1.1-i2v` 和 `happyhorse-1.1-r2v`，每个 ID 是独立可选模型。
@@ -195,18 +195,18 @@ UI 细节回归：`PLAYWRIGHT_PATH=/path/to/playwright node scripts/qa/ui-detail
 
 应用名称为 Spielberg，npm / Cargo 包名为 `spielberg-studio`，应用标识为 `com.spielberg.studio`，新数据库文件为 `spielberg.sqlite`。
 
-首次启动新版会从旧应用目录导入项目列表，保留已有项目和素材的绝对路径。打开旧项目时，使用 SQLite 一致性快照生成新数据库，保留旧库作为备份；之后以新库为准。旧名称仅用于兼容识别，请勿与旧版本同时编辑同一项目，也不要删除旧应用目录中的原始素材。
+首次启动新版会从旧应用目录导入项目列表、工作室偏好和已安装 Skills，保留已有项目和素材的绝对路径。打开旧项目时，使用 SQLite 一致性快照生成新数据库并保留旧库。旧名称仅用于兼容识别，请勿与旧版本同时编辑同一项目，也不要删除旧应用目录中的原始素材。
 
 ## 资产管理与项目备份
 
 - **资产追踪**：资产卡片显示用途数量，点击查看角色主图、角色图片、剧集封面、场景共享参考图、片段首尾帧和当前或候选视频，直接跳转到对应编辑位置。支持使用中、未使用和回收站筛选。
 - **回收站**：移除资产先软删除，恢复保留原 ID；仍被引用的资产不能删除。永久删除才会释放原文件占用，共享文件只在没有其他资产记录使用时删除。
 - **磁盘清理**：先扫描并展示未登记文件和缩略图缓存。未登记文件进入回收站，缓存可以重建；正在生成时暂不允许清理，避免误处理尚未入库的结果。
-- **完整备份与恢复**：顶部「项目备份」生成单个 `.spielberg-backup` 压缩包，包含 SQLite 一致性快照、素材（含回收站与未登记文件）、剧本、角色、历史记录和模型配置。API Key 默认不导出，可自行勾选。复制压缩包到另一台电脑后，通过「从备份恢复」解压并创建独立项目；恢复会重建素材路径，不覆盖原项目。旧版 `.spielberg-backup` 文件夹仍可恢复。欢迎页也可直接恢复备份。
+- **完整备份与恢复**：顶部「项目备份」生成单个 `.spielberg-backup` 压缩包，包含 SQLite 一致性快照、素材（含回收站与未登记文件）、剧本、角色、历史记录和一份工作室模型配置快照。API Key 默认不导出，可自行勾选。从备份恢复会创建独立项目、重建素材路径，并仅在工作室还没有模型配置时导入备份中的渠道。旧版 `.spielberg-backup` 文件夹仍可恢复。欢迎页也可直接恢复备份。
 - **按需加载**：资产库由后端筛选和分页，每页 24 项；图片与视频缩略图仅在接近可视区时请求，缓存按源文件状态自动更新。缩略图依赖 FFmpeg；不可用时图片退回原图，视频提供点击预览入口。
 - **增量刷新**：SQLite 触发器记录各数据部分的版本；项目轮询只返回变更部分，不再每 3 秒重读整个项目。窗口隐藏时暂停刷新，重新可见时检查更新。创作、资产和编辑页面按需加载。
 
-备份和恢复仅操作选定的备份目录和新项目，不需要连接模型服务。缺少素材、备份路径不合法或数据库引用损坏时会报错，失败的临时目录会清理。
+备份和恢复无需连接模型服务。缺少素材、备份路径不合法或数据库引用损坏时会报错，失败的临时目录会清理。
 
 新增回归检查（使用隔离数据）：
 
@@ -223,11 +223,13 @@ node scripts/qa/role-assets.cjs
 
 设置页按文本与推理、图片生成、视频生成、语音合成、Skills 技能和项目存储分类。服务渠道使用左侧列表与右侧编辑区，可按渠道名称、接口地址或模型搜索；模型以简洁列表展示，点击后展开编辑。渠道和模型较多时分别滚动，分类与保存入口始终可见。
 
-服务配置保存在当前项目中，切换分类或渠道会保留草稿，统一点击「保存配置」保存；分类旁的小圆点提示未保存修改。Skills 和项目存储由工作室共享，技能操作立即生效，存储路径单独保存。小窗口下渠道列表横向排列，分类支持方向键、Home / End 切换。
+模型和渠道配置保存在 `~/.spielberg/models.json`，同一工作室的所有项目共用。首次迁移优先从已保存统一渠道的旧项目导入，再按数据库最近修改时间选择来源。切换分类或渠道会保留草稿，点击「保存配置」生效。Skills 位于 `~/.spielberg/skills/`，默认项目目录与监听设置保存在 `~/.spielberg/app-settings.json`。
 
 布局回归使用隔离接口数据：`PLAYWRIGHT_PATH=/path/to/playwright node scripts/qa/settings-layout.cjs`，覆盖 24 个渠道、每渠道 16 个模型、保存失败重试、草稿保留、五种窗口尺寸和深色模式。
 
 ## 项目配置
+
+点击「新建项目」时可选择存放项目的上级目录。桌面端支持系统文件夹选择器，网页版填写后端机器上的绝对路径。应用在所选目录下创建以项目名称命名的子文件夹，遇到同名文件或目录时自动追加编号。未指定目录时使用「工作室设置 → 项目存储」中的默认目录。
 
 进入项目后，在侧栏选择「项目配置」，可修改项目名称、编写项目故事大纲，并管理世界观、人物关系、创作笔记等项目文档。文档支持直接新建、编辑、删除、导入 Markdown / TXT（单份不超过 2 MB）和导出 Markdown；修改后统一点击「保存配置」。未保存时离开页面会提醒。大纲与文档保存在各自项目的数据库中，随项目备份和恢复保留。
 
@@ -304,7 +306,7 @@ description: 将故事整理为角色、剧集和镜头表，适用于分镜规�
 更多约定见 references/guide.md。
 ```
 
-已安装列表支持搜索、启用/停用、查看说明和辅助文件清单；自装技能还支持卸载，以及从原 GitHub 来源更新。自装技能和内置技能的启用偏好保存在工作室数据目录下的 `skills/`，所有项目共用，重启后保留；项目备份不包含这份全局技能库。每个技能最多 256 个文件、总计 10 MiB；`SKILL.md` 最多 32 KiB，其他单个文件最多 2 MiB。
+已安装列表支持搜索、启用/停用、查看说明和辅助文件清单；自装技能还支持卸载，以及从原 GitHub 来源更新。自装技能和内置技能的启用偏好保存在 `~/.spielberg/skills/`，所有项目共用，重启后保留；项目备份不包含这份全局技能库。每个技能最多 256 个文件、总计 10 MiB；`SKILL.md` 最多 32 KiB，其他单个文件最多 2 MiB。
 
 在 Agent 对话或悬浮助手的输入框中，行首输入 `/` 会弹出已启用的技能。可继续输入技能名称或 ID 筛选，点击技能，或用方向键和 Enter 选中。选中后会把 `$技能ID` 插入草稿，再补充任务并发送。
 
@@ -370,7 +372,7 @@ Private
 
 ### ASR 语音识别
 
-在项目设置的「语音识别」中配置 OpenAI 或 Qwen Token Plan 渠道与默认模型，然后在工作台「语音识别」选择素材库音频进行转写。结果可编辑、下载为 TXT，任务记录保留转写结果；Agent 也可通过 `generations/asr` 调用，参数为 `media_id`，可选 `channel_id`、`model`、`language`。
+在工作室设置的「语音识别」中配置 OpenAI 或 Qwen Token Plan 渠道与默认模型，然后在工作台「语音识别」选择素材库音频进行转写。结果可编辑、下载为 TXT，任务记录保留转写结果；Agent 也可通过 `generations/asr` 调用，参数为 `media_id`，可选 `channel_id`、`model`、`language`。
 
 - OpenAI：预置 `gpt-4o-mini-transcribe`、`gpt-4o-transcribe`、`whisper-1`，使用 `/v1/audio/transcriptions` 文件上传接口，支持自定义兼容模型与地址。
 - Qwen Token Plan：`qwen-audio-3.0-asr-flash`，使用 DashScope 接口与 `sk-sp-` 专属 Key，单次音频不超过 5 分钟。
@@ -378,4 +380,4 @@ Private
 
 协议参考：[OpenAI 文件转写](https://developers.openai.com/api/docs/guides/speech-to-text)、[Qwen Token Plan 语音识别](https://platform.qianwenai.com/docs/token-plan/best-practices/speech-recognition)。
 
-悬浮语音助手默认使用系统自带识别（macOS 原生 Speech，浏览器使用 Web Speech）；也可在「Agent 悬浮按钮」的浮标语音设置中选择「项目 ASR 渠道」和指定模型。系统模式无需配置 API Key；系统识别可能使用 Apple 网络服务。项目渠道模式点击麦克风录音，停顿约 1.8 秒或手动结束后转写，默认校对后发送给 Agent；开启「语音识别后自动发送」可自动执行。单次最长 60 秒；关闭面板会取消本次输入。录音通过 `/speech/transcribe` 转写，不加入素材库或任务记录。
+悬浮语音助手默认使用系统自带识别（macOS 原生 Speech，浏览器使用 Web Speech）；也可在「Agent 悬浮按钮」的浮标语音设置中选择「工作室 ASR 渠道」和指定模型。系统模式无需配置 API Key；系统识别可能使用 Apple 网络服务。工作室渠道模式点击麦克风录音，停顿约 1.8 秒或手动结束后转写，默认校对后发送给 Agent；开启「语音识别后自动发送」可自动执行。单次最长 60 秒；关闭面板会取消本次输入。录音通过 `/speech/transcribe` 转写，不加入素材库或任务记录。

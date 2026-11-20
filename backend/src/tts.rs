@@ -104,10 +104,8 @@ struct SynthesizedAudio {
 }
 
 fn synthesize_audio(s: &AppState, v: &Value) -> Result<SynthesizedAudio, String> {
-    let pid = project_id(v)?;
-    let c = db(s, &pid)?;
-    let raw: Option<String> = c.query_row("SELECT value FROM settings WHERE key='models'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-    let settings: Value = serde_json::from_str(raw.as_deref().unwrap_or("{}")).map_err(|e| e.to_string())?;
+    project(s, &project_id(v)?)?;
+    let settings = model_settings::load(s)?;
     let config = generation_channels::resolve(&settings, v, "tts", "tts")?;
     let (url, body, format) = request(&config, v)?;
     let key = config["api_key"].as_str().unwrap_or("").trim();

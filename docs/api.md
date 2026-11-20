@@ -8,7 +8,7 @@
 
 | 资源 | 集合 URL | 创建字段 | PATCH 字段 |
 |---|---|---|---|
-| 项目 | `/projects` | `name` | `name`, `outline`, `agents_md`, `documents`, `timelines` |
+| 项目 | `/projects` | `name`, `directory?` | `name`, `outline`, `agents_md`, `documents`, `timelines` |
 | 资产 | `/projects/{pid}/assets` | `name`, `description?`, `enabled?`, `category?`, `design_media_id?` | 同创建字段 |
 | 资产关系 | `/projects/{pid}/asset-relations` | `source_asset_id`, `target_asset_id`, `label`, `directed?`, `description?` | 同创建字段 |
 | 素材 | `/projects/{pid}/media` | `name`, `extension`, `data_base64`, `asset_id?`；推荐二进制上传 | `name` |
@@ -23,6 +23,8 @@
 - `GET {集合}/{id}`：读取单个资源。
 - `PATCH {集合}/{id}`：仅更新请求中的字段，返回更新后的资源；可空引用字段传 `null` 清除。
 - `DELETE {集合}/{id}`：删除并返回 `{deleted:true}`。
+
+创建项目时，`directory` 是后端机器上已存在的绝对目录路径。省略时使用工作室默认项目目录。服务会创建新的项目名称子目录，必要时追加编号，并在 `path` 返回实际位置。
 
 批量更新使用 `PATCH /api/v1/projects/{pid}/{resource}`，支持
 `assets`、`asset-relations`、`media`、`episodes`、`scenes`、`clips`、`prompts` 和 `screenplays`。
@@ -156,13 +158,13 @@ curl 'http://127.0.0.1:8080/api/v1/projects/PID/media/1/content?download=1' -o p
 | `generations/tts` | `project_id, text`，可选 `channel_id, model, voice, format`；OpenAI 另支持 `speed`，支持风格指令的模型可传 `instructions` |
 | `episodes/merge` | `project_id, episode_id` |
 | `prompts/optimize` | `project_id, prompt, kind, image_media_ids, instruction?`；H3 转换另传 `prompt_format: "minimax-h3", h3_mode, duration, reference_video_media_ids?, reference_audio_media_ids?`；Wan 中文优化另传 `prompt_format: "wan3.0", duration?, video_mode?`（保留原文及 `@` 引用，正数时长约束总时长，自动时长 `-1` 保留原文时长） |
-| `settings` | `project_id, settings` |
+| `settings` | `settings, project_id?`，保存工作室共享的模型和渠道，`project_id` 可供旧客户端保留 |
 | `tasks` | `status?, limit?, before?, through?`，返回 `{items,next_cursor,has_more}` |
 | `tasks/resume-video` | `project_id, job_id`，根据服务端已保存的远端任务编号继续查询及下载视频，同步返回素材 |
 | `storage/scan` | `project_id` |
 | `storage/cleanup` | `project_id, files, clear_cache` |
 
-图片和视频渠道分别保存在 `settings.image.channels`、`settings.video.channels`。每组可设置 `default_channel_id`，每个渠道包含稳定的 `id`、`name`、`provider`、`base_url`、`api_key`、`models` 和可选 `default_model_id`。渠道 ID 在同组内唯一，模型 ID 在同一渠道内唯一；不同渠道可使用相同模型 ID。旧的 `settings.image/video`、t2i/i2i 等配置仍可读取，并在快照中兼容为一个渠道。
+模型设置写入工作室数据目录的 `models.json`，项目快照通过 `settings` 返回这份共享配置。图片和视频渠道分别在 `settings.image.channels`、`settings.video.channels`。每组可设置 `default_channel_id`，每个渠道包含稳定的 `id`、`name`、`provider`、`base_url`、`api_key`、`models` 和可选 `default_model_id`。渠道 ID 在同组内唯一，模型 ID 在同一渠道内唯一。旧的 `settings.image/video`、t2i/i2i 等配置仍可读取，并在快照中兼容为一个渠道。
 
 ```json
 {
@@ -223,7 +225,7 @@ Agent 接口使用 `POST /api/v1/actions/agent/{动作}`，全部传入 `project
 | `cancel` | `session_id` | 取消后的会话 |
 | `delete` | `session_id` | `{ok:true}` |
 
-`config` 支持 `inherit_llm`（默认 true）、`base_url`、`model`、`api_key`、`search_provider`（`duckduckgo/brave/tavily`）、`search_api_key`、`max_steps`（1–64，默认 16）和 `request_timeout_seconds`（30–1800，默认 600）。继承模式从项目的 `settings.models.llm` 读取服务地址、模型和 API Key；独立模式使用 Agent 配置。服务地址自动补全 `/chat/completions`。
+`config` 支持 `inherit_llm`（默认 true）、`base_url`、`model`、`api_key`、`search_provider`（`duckduckgo/brave/tavily`）、`search_api_key`、`max_steps`（1–64，默认 16）和 `request_timeout_seconds`（30–1800，默认 600）。继承模式使用工作室 LLM 渠道的服务地址、模型和 API Key。独立模式使用项目内的 Agent 配置。服务地址自动补全 `/chat/completions`。
 
 会话包含 `id,title,status,messages,error,updated_at,context,execution`。状态为 `idle/running/completed/limited/failed/cancelled`；`completed` 表示本轮模型正常返回，不能代替业务结果验证；`limited` 表示触发步数或重复失败保护后完成汇报，可继续发送消息。消息包含 `role,content`，用户消息可包含 `images`（最多 4 张、单张 2 MiB 的 PNG/JPEG/WebP/GIF Base64 Data URL），工具消息还包含 `tool_name,tool_call_id,arguments,status,duration_ms?`。工具状态包括 `running/completed/failed/skipped`，`skipped` 表示未执行，不消耗工具步数。助手消息的可选 `status` 为 `streaming/completed/interrupted`；流式文本在同一消息位置更新，正常结束时替换为完整回复，失败、取消或重启时保留已保存文本并标为 `interrupted`。客户端在运行期间轮询 `session` 获取新增及更新记录。同一会话只允许一个运行；取消会中断模型连接、响应体读取与重试等待，取消后不再开始新的工具步骤，已提交的业务操作不会回滚。进程重启后中断的运行标记为失败，不会自动重放写入。
 

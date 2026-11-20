@@ -233,8 +233,9 @@ pub(super) fn generate(s: &AppState, c: &Connection, pid: &str, v: &Value, opera
     let result: Result<Value, String> = (|| {
         if let Some(job) = opti(v, "_job_id") {
             let mut payload = v.clone();payload.as_object_mut().ok_or("视频请求无效")?.remove("_resume");if let Some(id)=config.get("_channel_id"){payload["channel_id"]=id.clone();payload["model"]=config["model"].clone();}
+            let workspace_models = v.get("_resume").is_none_or(|resume| resume["workspace_models"] == true);
             let resume = json!({"provider": "qianwen-token-plan", "payload": payload, "generation_row_id": gid,
-                "generation_id": task_id, "url": root, "operation": operation});
+                "generation_id": task_id, "url": root, "operation": operation, "workspace_models": workspace_models});
             c.execute("UPDATE background_jobs SET resume_json=?,updated_at=? WHERE id=?", params![resume.to_string(), now(), job]).map_err(|e| e.to_string())?;
         }
         let result = poll(&client, &root, key, &task_id, Duration::from_secs(15), Duration::from_secs(3600))?;
@@ -434,7 +435,9 @@ pub(super) mod tests {
     fn restart_resumes_task_without_resubmitting() {
         let f=Fixture::new();let c=db(&f.state,&f.pid).unwrap();
         let (root,mock)=server(vec![("GET /api/v1/tasks/existing ",200,completed()),("GET /clip.mp4 ",200,"resumed video".into())]);
-        save_settings(&f.state,&json!({"project_id":f.pid,"settings":multi_channel_config(&root)})).unwrap();
+        let legacy = multi_channel_config(&root);
+        c.execute("INSERT INTO settings VALUES('models',?)", [legacy.to_string()]).unwrap();
+        save_settings(&f.state,&json!({"project_id":f.pid,"settings":multi_channel_config("https://replacement.example")})).unwrap();
         c.execute("INSERT INTO generations(operation,status,prompt,request_json,created_at,updated_at) VALUES('t2v','running','test','{}','1','1')",[]).unwrap();let gid=c.last_insert_rowid();
         let resume=json!({"provider":"qianwen-token-plan","url":root,"operation":"t2v","generation_id":"existing","generation_row_id":gid,"payload":{"project_id":f.pid,"prompt":"test","channel_id":"original","model":"wan3.0-video"}});
         c.execute("INSERT INTO background_jobs(operation,status,prompt,created_at,updated_at,resume_json) VALUES('/generations/video','interrupted','test','1','1',?)",[resume.to_string()]).unwrap();

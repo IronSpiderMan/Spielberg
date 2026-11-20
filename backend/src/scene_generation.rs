@@ -734,7 +734,7 @@ pub(super) fn prepare_scene(
         );
     }
     request["prompt"] = json!(format!("{context}\n{beats}"));
-    let (_, config) = validate_video_request(c, &request)?;
+    let (_, config) = validate_video_request(s, c, &request)?;
     if let Some(channel) = config.get("_channel_id") {
         request["channel_id"] = channel.clone();
         request["model"] = config["model"].clone();
@@ -755,7 +755,7 @@ pub(super) fn clip_preview(s: &AppState, v: &Value) -> Result<Value, String> {
     let pid = project_id(v)?;
     let c = db(s, &pid)?;
     let mut request = prepare_clip(s, &c, &pid, v)?;
-    let (_, config) = validate_video_request(&c, &request)?;
+    let (_, config) = validate_video_request(s, &c, &request)?;
     if let Some(channel) = config.get("_channel_id") {
         request["channel_id"] = channel.clone();
         request["model"] = config["model"].clone();

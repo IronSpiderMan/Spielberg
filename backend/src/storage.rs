@@ -6,21 +6,87 @@ const LEGACY_IDENTIFIER: &str = "com.manju.studio";
 const LEGACY_DATABASE: &str = "manju.sqlite";
 
 pub fn initialize_root(root: &Path) -> io::Result<()> {
+    create_workspace(root)?;
     fs::create_dir_all(root.join("projects"))?;
+    if let Some(parent) = root.parent() {
+        import_registry(root, &parent.join(LEGACY_IDENTIFIER))?;
+    }
+    Ok(())
+}
+
+fn create_workspace(root: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(root)
+}
+
+fn import_registry(root: &Path, source: &Path) -> io::Result<()> {
     let registry = root.join("projects.json");
-    if !registry.exists() {
-        if let Some(parent) = root.parent() {
-            let legacy = parent.join(LEGACY_IDENTIFIER).join("projects.json");
-            if legacy.is_file() {
-                let contents = fs::read(&legacy)?;
-                serde_json::from_slice::<Vec<serde_json::Value>>(&contents)
-                    .map_err(io::Error::other)?;
-                // Preserve absolute project/media paths; do not move user assets.
-                let temporary = root.join("projects.json.tmp");
-                fs::write(&temporary, contents)?;
-                fs::rename(temporary, registry)?;
-            }
+    let previous = source.join("projects.json");
+    if !registry.exists() && previous.is_file() {
+        let contents = fs::read(previous)?;
+        serde_json::from_slice::<Vec<serde_json::Value>>(&contents).map_err(io::Error::other)?;
+        // Keep registered project paths and media references intact.
+        publish_import(&registry, &contents)?;
+    }
+    Ok(())
+}
+
+fn publish_import(destination: &Path, contents: &[u8]) -> io::Result<()> {
+    let temporary = destination.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = fs::write(&temporary, contents).and_then(|_| {
+        match fs::hard_link(&temporary, destination) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            other => other,
         }
+    });
+    let _ = fs::remove_file(temporary);
+    result
+}
+
+fn copy_skill_tree(source: &Path, destination: &Path) -> io::Result<()> {
+    fs::create_dir(destination)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = destination.join(entry.file_name());
+        if kind.is_dir() {
+            copy_skill_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn import_legacy_workspace(root: &Path, previous: &Path, manju: &Path) -> io::Result<()> {
+    create_workspace(root)?;
+    import_registry(root, previous)?;
+    import_registry(root, manju)?;
+
+    let source = previous.join("app-settings.json");
+    let destination = root.join("app-settings.json");
+    if !destination.exists() && source.is_file() {
+        publish_import(&destination, &fs::read(source)?)?;
+    }
+
+    let source = previous.join("skills");
+    let destination = root.join("skills");
+    if !destination.exists() && source.is_dir() {
+        let staging = root.join(format!(".skills-import-{}", uuid::Uuid::new_v4()));
+        let result = copy_skill_tree(&source, &staging).and_then(|_| {
+            match fs::rename(&staging, &destination) {
+                Err(_) if destination.is_dir() => Ok(()),
+                other => other,
+            }
+        });
+        let _ = fs::remove_dir_all(staging);
+        result?;
     }
     Ok(())
 }
@@ -29,7 +95,7 @@ pub fn is_project(path:&Path)->bool {path.join("spielberg.sqlite").is_file() || 
 
 // Opening a cloud placeholder can block inside SQLite's first pread, before its
 // busy timeout applies. Inspect metadata without triggering a cloud download.
-fn ensure_downloaded(database: &Path) -> rusqlite::Result<()> {
+pub(super) fn ensure_downloaded(database: &Path) -> rusqlite::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
@@ -111,6 +177,38 @@ mod tests {
         fs::write(root.join("projects.json"), "[]").unwrap();
         initialize_root(&root).unwrap();
         assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), "[]");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn imports_workspace_files_and_skills_without_moving_projects() {
+        let base = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let old = base.join("legacy");
+        let manju = base.join(LEGACY_IDENTIFIER);
+        let root = base.join(".spielberg");
+        let skill = "skills/custom/references";
+        fs::create_dir_all(old.join(skill)).unwrap();
+        fs::create_dir_all(&manju).unwrap();
+        let registry = r#"[{"id":"existing","path":"/original/project"}]"#;
+        let settings = r#"{"projects_directory":"/custom/projects","listener":{"host":"127.0.0.1","port":8089}}"#;
+        fs::write(manju.join("projects.json"), registry).unwrap();
+        fs::write(old.join("app-settings.json"), settings).unwrap();
+        fs::write(old.join(skill).join("reference.md"), "reference").unwrap();
+        fs::write(old.join("skills/.spielberg-builtin-skills.json"), "{}").unwrap();
+
+        import_legacy_workspace(&root, &old, &manju).unwrap();
+        initialize_root(&root).unwrap();
+        assert_eq!(fs::read_to_string(root.join("projects.json")).unwrap(), registry);
+        assert_eq!(fs::read_to_string(root.join("app-settings.json")).unwrap(), settings);
+        assert_eq!(fs::read_to_string(root.join(skill).join("reference.md")).unwrap(), "reference");
+        assert!(root.join("skills/.spielberg-builtin-skills.json").is_file());
+
+        fs::write(root.join("app-settings.json"), "{}").unwrap();
+        fs::write(root.join(skill).join("reference.md"), "updated").unwrap();
+        import_legacy_workspace(&root, &old, &manju).unwrap();
+        assert_eq!(fs::read_to_string(root.join("app-settings.json")).unwrap(), "{}");
+        assert_eq!(fs::read_to_string(root.join(skill).join("reference.md")).unwrap(), "updated");
+        assert!(old.join(skill).join("reference.md").is_file());
         fs::remove_dir_all(base).unwrap();
     }
 

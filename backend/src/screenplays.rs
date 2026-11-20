@@ -311,7 +311,7 @@ mod tests {
         let before = catalog::revisions(&c).unwrap();
         c.execute("INSERT INTO episodes(id,title,sort_order,created_at) VALUES(1,'第一集',0,'1')", []).unwrap();
         c.execute("INSERT INTO screenplays(title,content,created_at,updated_at,episode_id) VALUES('剧本','# 标题','1','1',1)", []).unwrap();
-        let changes = snapshot_database(&mut c, json!({"id":"test"}), &before).unwrap();
+        let changes = snapshot_database(&mut c, json!({"id":"test"}), &before, &json!({})).unwrap();
         assert_eq!(changes["screenplays"][0]["content"], "# 标题");
         assert!(changes.get("prompts").is_none());
         assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 20);

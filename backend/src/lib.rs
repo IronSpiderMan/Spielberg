@@ -11,6 +11,7 @@ mod wan_prompt;
 mod generation_http;
 mod qianwen_video;
 mod generation_channels;
+mod model_settings;
 mod tts;
 mod asr;
 mod qianwen_image;
@@ -41,7 +42,13 @@ struct AppState { root: PathBuf, guard: std::sync::Arc<Mutex<()>> }
 fn now()->String { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs().to_string() }
 fn registry_path(s:&AppState)->PathBuf{s.root.join("projects.json")}
 fn registry(s:&AppState)->Result<Vec<Value>,String>{let p=registry_path(s);if !p.exists(){return Ok(vec![])}serde_json::from_str(&fs::read_to_string(p).map_err(|e|e.to_string())?).map_err(|e|e.to_string())}
-fn save_registry(s:&AppState,x:&[Value])->Result<(),String>{let temp=s.root.join("projects.json.tmp");fs::write(&temp,serde_json::to_string_pretty(x).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;fs::rename(temp,registry_path(s)).map_err(|e|e.to_string())}
+fn save_registry(s: &AppState, projects: &[Value]) -> Result<(), String> {
+    let contents = serde_json::to_vec_pretty(projects).map_err(|e| e.to_string())?;
+    let temporary = s.root.join(format!("projects-{}.tmp", Uuid::new_v4()));
+    let result = fs::write(&temporary, contents).and_then(|_| fs::rename(&temporary, registry_path(s)));
+    if result.is_err() { let _ = fs::remove_file(&temporary); }
+    result.map_err(|e| e.to_string())
+}
 fn project(s:&AppState,id:&str)->Result<Value,String>{registry(s)?.into_iter().find(|x|x["id"]==id).ok_or("项目不存在".into())}
 fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,20) }
 fn migrate_to(c:&Connection,target:i64)->Result<(),String>{
@@ -165,11 +172,12 @@ fn clip_options(c:&Connection,id:i64)->Result<Value,String>{let raw=c.query_row(
 fn attach_clip_video(c:&Connection,clip:i64,mid:i64)->Result<(),String>{c.execute("INSERT INTO clip_videos(clip_id,media_id) VALUES(?,?)",params![clip,mid]).map_err(|e|e.to_string())?;c.execute("UPDATE clips SET video_media_id=COALESCE(video_media_id,?) WHERE id=?",params![mid,clip]).map_err(|e|e.to_string())?;Ok(())}
 fn snapshot(s:&AppState,pid:&str)->Result<Value,String>{snapshot_changes(s,pid,&Value::Null)}
 fn snapshot_changes(s:&AppState,pid:&str,known:&Value)->Result<Value,String>{
- let p=project(s,pid)?;let mut connection=db(s,pid)?;snapshot_database(&mut connection,p,known)
+ let p=project(s,pid)?;let mut connection=db(s,pid)?;snapshot_database(&mut connection,p,known,&model_settings::load(s)?)
 }
-fn snapshot_database(connection:&mut Connection,p:Value,known:&Value)->Result<Value,String>{
+fn snapshot_database(connection:&mut Connection,p:Value,known:&Value,settings:&Value)->Result<Value,String>{
  let c=connection.transaction().map_err(|e|e.to_string())?;
- let versions=catalog::revisions(&c)?;
+ let mut versions=catalog::revisions(&c)?;
+ versions["settings"]=json!(model_settings::revision(settings,&versions["settings"]));
  let mut p=p;
  let raw:Option<String>=c.query_row("SELECT value FROM settings WHERE key='project_config'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
  let config:Value=raw.and_then(|raw|serde_json::from_str(&raw).ok()).unwrap_or(json!({}));
@@ -191,13 +199,177 @@ fn snapshot_database(connection:&mut Connection,p:Value,known:&Value)->Result<Va
  if known["prompts"]!=versions["prompts"] || known.is_null() { let mut qp=c.prepare("SELECT id,name,content,category FROM prompts ORDER BY id DESC").map_err(|e|e.to_string())?;let prompts=qp.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,"category":r.get::<_,String>(3)?}))).map_err(|e|e.to_string())?.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())?;
  result["prompts"]=json!(prompts); }
  if known["screenplays"]!=versions["screenplays"] || known.is_null() { result["screenplays"]=json!(screenplays::list(&c)?); }
- if known["settings"]!=versions["settings"] || known.is_null() { let def=json!({"t2i":{"url":"","api_key":"","description":""},"i2i":{"url":"","api_key":"","description":""},"t2v":{"url":"","api_key":"","description":""},"i2v":{"url":"","api_key":"","description":""},"fl2v":{"url":"","api_key":"","description":""}});let settings=c.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get::<_,String>(0)).optional().map_err(|e|e.to_string())?.and_then(|x|serde_json::from_str(&x).ok()).unwrap_or(def);
- result["settings"]=generation_channels::normalize(&settings); }
+ if known["settings"]!=versions["settings"] || known.is_null() { result["settings"]=generation_channels::normalize(settings); }
  c.commit().map_err(|e|e.to_string())?;Ok(result)
 }
-fn create_project(s:&AppState,v:&Value)->Result<Value,String>{let name=strv(v,"name")?;let id=Uuid::new_v4().to_string();let path=app_settings::projects_directory(s)?.join(&id);fs::create_dir_all(path.join("assets")).map_err(|e|e.to_string())?;migrate(&storage::open_database(&path).map_err(|e|e.to_string())?)?;let p=json!({"id":id,"name":name,"path":path,"updated_at":"刚刚"});let mut all=registry(s)?;all.push(p.clone());save_registry(s,&all)?;Ok(p)}
+fn project_folder_name(name: &str) -> String {
+    let mut folder = String::new();
+    for character in name.trim().chars() {
+        let character = if character.is_control() || "<>:\"/\\|?*".contains(character) { '_' } else { character };
+        // Leave room for a reserved-name prefix and the collision suffix.
+        if folder.len() + character.len_utf8() > 240 { break; }
+        folder.push(character);
+    }
+    let folder = folder.trim_end_matches([' ', '.']);
+    if folder.is_empty() { return "项目".into(); }
 
-fn open_project(s:&AppState,v:&Value)->Result<Value,String>{let path=PathBuf::from(strv(v,"path")?);if !path.is_dir(){return Err("请选择有效的项目文件夹".into())}if path.join("manifest.json").is_file(){return Err("这是备份文件夹，请使用「从备份恢复」".into())}if !storage::is_project(&path){return Err("此文件夹不包含 Spielberg 项目数据库".into())}fs::create_dir_all(path.join("assets")).map_err(|e|e.to_string())?;migrate(&storage::open_database(&path).map_err(|e|e.to_string())?)?;let mut all=registry(s)?;if let Some(p)=all.iter().find(|x|x["path"]==path.to_string_lossy().to_string()){return Ok(p.clone())}let p=json!({"id":Uuid::new_v4().to_string(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"path":path,"updated_at":"刚刚"});all.push(p.clone());save_registry(s,&all)?;Ok(p)}
+    let stem = folder.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let numbered_device = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || matches!(numbered_device, Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+    {
+        return format!("_{folder}");
+    }
+    folder.to_owned()
+}
+
+fn create_project(s: &AppState, v: &Value) -> Result<Value, String> {
+    let name = strv(v, "name")?;
+    if name.trim().is_empty() { return Err("项目名称不能为空".into()); }
+    let mut all = registry(s)?;
+    let parent = if let Some(directory) = v.get("directory").filter(|directory| !directory.is_null()) {
+        let directory = Path::new(directory.as_str().ok_or("项目位置必须是目录路径")?);
+        if !directory.is_absolute() { return Err("请输入项目位置的完整绝对路径".into()); }
+        if !directory.is_dir() { return Err("请选择有效的项目位置文件夹".into()); }
+        directory.canonicalize().map_err(|e| format!("无法访问项目位置：{e}"))?
+    } else {
+        let directory = app_settings::projects_directory(s)?;
+        fs::create_dir_all(&directory).map_err(|e| format!("无法创建项目存储目录：{e}"))?;
+        std::path::absolute(directory).map_err(|e| format!("无法获取项目存储目录：{e}"))?
+    };
+
+    let folder = project_folder_name(&name);
+    let mut suffix = 1u32;
+    let path = loop {
+        let path = if suffix == 1 { parent.join(&folder) } else { parent.join(format!("{folder} ({suffix})")) };
+        match fs::create_dir(&path) {
+            Ok(()) => break path,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                suffix = suffix.checked_add(1).ok_or("无法为项目分配文件夹名称")?;
+            }
+            Err(e) => return Err(format!("无法创建项目文件夹：{e}")),
+        }
+    };
+
+    let result = (|| {
+        fs::create_dir(path.join("assets")).map_err(|e| format!("无法创建项目素材目录：{e}"))?;
+        let connection = storage::open_database(&path).map_err(|e| format!("无法初始化项目数据库：{e}"))?;
+        migrate(&connection)?;
+        let project = json!({"id": Uuid::new_v4().to_string(), "name": name, "path": path, "updated_at": "刚刚"});
+        all.push(project.clone());
+        save_registry(s, &all).map_err(|e| format!("无法保存项目列表：{e}"))?;
+        Ok(project)
+    })();
+    if let Err(error) = result {
+        if let Err(cleanup) = fs::remove_dir_all(&path) {
+            return Err(format!("{error}。无法清理新建项目文件夹：{cleanup}"));
+        }
+        return Err(error);
+    }
+    result
+}
+
+#[cfg(test)]
+mod project_creation_tests {
+    use super::*;
+
+    fn state() -> AppState {
+        let root = std::env::temp_dir().join(format!("spielberg-create-{}", Uuid::new_v4()));
+        storage::initialize_root(&root).unwrap();
+        AppState { root, guard: std::sync::Arc::new(Mutex::new(())) }
+    }
+
+    #[test]
+    fn creates_named_folders_in_default_and_explicit_locations() {
+        let state = state();
+        let default = rest::crud(&state, "POST", "projects", json!({"name":"作品"})).unwrap();
+        assert_eq!(default["path"], json!(state.root.join("projects/作品")));
+
+        let parent = state.root.join("selected");
+        fs::create_dir_all(parent.join("作品")).unwrap();
+        fs::write(parent.join("作品/existing.txt"), "existing").unwrap();
+        fs::write(parent.join("作品 (2)"), "existing file").unwrap();
+        let selected = rest::crud(&state, "POST", "projects", json!({"name":"作品","directory":parent})).unwrap();
+        let path = parent.canonicalize().unwrap().join("作品 (3)");
+        assert_eq!(selected["path"], json!(path));
+        assert_eq!(selected["name"], "作品");
+        assert!(Uuid::parse_str(selected["id"].as_str().unwrap()).is_ok());
+        assert!(path.join("spielberg.sqlite").is_file());
+        assert!(path.join("assets").is_dir());
+        assert_eq!(fs::read_to_string(parent.join("作品/existing.txt")).unwrap(), "existing");
+        assert_eq!(fs::read_to_string(parent.join("作品 (2)")).unwrap(), "existing file");
+        assert_eq!(open_project(&state, &json!({"path":path})).unwrap(), selected);
+        let picker_path = parent.join(".").join("作品 (3)");
+        assert_eq!(open_project(&state, &json!({"path":picker_path})).unwrap(), selected);
+        assert_eq!(registry(&state).unwrap(), vec![default, selected]);
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn folder_names_are_portable_and_invalid_locations_do_not_create_projects() {
+        assert_eq!(project_folder_name("场景/第一幕\\夜：雨."), "场景_第一幕_夜：雨");
+        assert_eq!(project_folder_name("NUL.txt"), "_NUL.txt");
+        assert_eq!(project_folder_name("COM¹"), "_COM¹");
+        assert_eq!(project_folder_name(".."), "项目");
+        assert_eq!(project_folder_name(&"截".repeat(100)), "截".repeat(80));
+
+        let state = state();
+        let missing = state.root.join("missing");
+        for directory in [json!("relative/path"), json!(missing), json!(42)] {
+            assert!(rest::crud(&state, "POST", "projects", json!({"name":"作品","directory":directory})).is_err());
+        }
+        assert!(!missing.exists());
+        assert!(registry(&state).unwrap().is_empty());
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn rolls_back_new_project_when_registration_fails() {
+        let mut state = state();
+        let parent = state.root.join("projects");
+        let existing = parent.join("作品");
+        fs::create_dir(&existing).unwrap();
+        fs::write(existing.join("existing.txt"), "existing").unwrap();
+        state.root = state.root.join("missing-registry-root");
+
+        let error = create_project(&state, &json!({"name":"作品","directory":parent})).unwrap_err();
+        assert!(error.starts_with("无法保存项目列表"));
+        assert!(!parent.join("作品 (2)").exists());
+        assert_eq!(fs::read_to_string(existing.join("existing.txt")).unwrap(), "existing");
+        fs::remove_dir_all(state.root.parent().unwrap()).unwrap();
+    }
+}
+
+fn open_project(s: &AppState, v: &Value) -> Result<Value, String> {
+    let path = PathBuf::from(strv(v, "path")?);
+    if !path.is_dir() { return Err("请选择有效的项目文件夹".into()); }
+    if path.join("manifest.json").is_file() { return Err("这是备份文件夹，请使用「从备份恢复」".into()); }
+    if !storage::is_project(&path) { return Err("此文件夹不包含 Spielberg 项目数据库".into()); }
+    fs::create_dir_all(path.join("assets")).map_err(|e| e.to_string())?;
+    migrate(&storage::open_database(&path).map_err(|e| e.to_string())?)?;
+    let mut all = registry(s)?;
+    let registered_path = path.to_string_lossy();
+    let canonical = path.canonicalize().ok();
+    let existing = all.iter().find(|item| {
+        item["path"].as_str().is_some_and(|stored| {
+            stored == registered_path || canonical.as_ref().is_some_and(|current| {
+                Path::new(stored).canonicalize().is_ok_and(|previous| previous == *current)
+            })
+        })
+    });
+    let project = if let Some(project) = existing {
+        project.clone()
+    } else {
+        let project = json!({"id":Uuid::new_v4().to_string(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"path":path,"updated_at":"刚刚"});
+        all.push(project.clone());
+        save_registry(s, &all)?;
+        project
+    };
+    if let Err(error) = model_settings::seed_from_project(s, &path) {
+        eprintln!("项目已打开，导入模型配置失败：{error}");
+    }
+    Ok(project)
+}
 fn extract_video_frame(source: &Path, destination: &Path, last: bool) -> Result<(), String> {
     let binary = if Path::new("/opt/homebrew/bin/ffmpeg").exists() { "/opt/homebrew/bin/ffmpeg" } else { "ffmpeg" };
     let mut filter = "select=eq(n\\,0)".to_string();
@@ -551,7 +723,11 @@ fn update_prompt_fields(c:&Connection,v:&Value)->Result<(),String>{
     c.execute("UPDATE prompts SET name=?,content=?,category=?,updated_at=? WHERE id=?",params![strv(v,"name")?,v.get("content").and_then(Value::as_str).unwrap_or(""),v.get("category").and_then(Value::as_str).unwrap_or("通用"),now(),intv(v,"id")?]).map_err(|e|e.to_string())?;
     Ok(())
 }
-fn save_settings(s:&AppState,v:&Value)->Result<Value,String>{generation_channels::validate_settings(v.get("settings").unwrap_or(&json!({})))?;let pid=project_id(v)?;db(s,&pid)?.execute("INSERT INTO settings(key,value) VALUES('models',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[v.get("settings").unwrap_or(&json!({})).to_string()]).map_err(|e|e.to_string())?;touch(s,&pid);Ok(json!({"ok":true}))}
+fn save_settings(s:&AppState,v:&Value)->Result<Value,String>{
+ if v.get("project_id").is_some(){project(s,&project_id(v)?)?;}
+ model_settings::save(s,v.get("settings").ok_or("缺少工作室模型配置")?)?;
+ Ok(json!({"ok":true}))
+}
 const LLM_CONNECT_TIMEOUT_SECONDS: u64 = 15;
 
 fn llm_request_error(
@@ -603,7 +779,7 @@ fn request_llm_completion(
     Ok(body)
 }
 
-fn optimize_prompt(s:&AppState,v:&Value)->Result<Value,String>{let pid=project_id(v)?;let prompt=strv(v,"prompt")?;if prompt.trim().is_empty(){return Err("请先输入 Prompt".into())}let c=db(s,&pid)?;let raw:String=c.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?.ok_or("请先在统一渠道配置中添加 LLM 渠道")?;let settings:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;let selected=generation_channels::resolve(&settings,v,"llm","chat")?;let model=&selected;let base=model["base_url"].as_str().filter(|x|!x.trim().is_empty()).or_else(||model["url"].as_str().filter(|x|!x.trim().is_empty())).unwrap_or("").trim_end_matches('/');if base.is_empty(){return Err("请先在统一渠道配置中添加 LLM 渠道".into())}let endpoint=if base.ends_with("/chat/completions"){base.to_string()}else{format!("{}/chat/completions",base)};let model_name=model["model"].as_str().filter(|x|!x.trim().is_empty()).unwrap_or("gpt-4o-mini");let context=v.get("kind").and_then(Value::as_str).unwrap_or("image");let default_instruction=if context=="video"{"结合用户提供的参考图片，优化为清晰、连贯、可用于 AI 视频生成的中文 Prompt。描述参考图中的主体、环境与视觉风格，并保留原意，强化主体动作、镜头运动和场景变化。保留所有 @ 引用标记及其名称不变。只返回优化后的 Prompt，不要解释。"}else{"结合用户提供的参考图片，优化为具体、可用于 AI 图片生成的中文 Prompt。描述参考图中的主体、构图、色彩与视觉风格，并保留原意，强化光线、材质和画面细节。保留所有 @ 引用标记及其名称不变。只返回优化后的 Prompt，不要解释。"};let custom_instruction=v.get("instruction").and_then(Value::as_str).unwrap_or("").trim();let h3=v["prompt_format"]=="minimax-h3";let instruction=if h3{h3_prompt::instruction(&c,v)?}else if v["prompt_format"]=="wan3.0"{wan_prompt::instruction(v)}else if context=="structured"{custom_instruction.to_string()}else if custom_instruction.is_empty(){default_instruction.to_string()}else{format!("{default_instruction}\n用户的额外优化要求：{custom_instruction}")};let mut content=vec![json!({"type":"text","text":prompt})];if let Some(ids)=v.get("image_media_ids").and_then(Value::as_array){for id in ids.iter().filter_map(Value::as_i64){let item=media(&c,Some(id)).ok_or("参考图片不存在")?;if item["kind"]!="image"{return Err("Prompt 优化参考图必须是图片".into())}let path=item["path"].as_str().ok_or("参考图片路径无效")?;let raster=svg::reference_path(Path::new(path))?;let path=raster.to_str().ok_or("参考图片路径无效")?;let bytes=fs::read(path).map_err(|e|format!("读取参考图片失败：{e}"))?;let mime=match Path::new(path).extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){"jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png"};let encoded=base64::engine::general_purpose::STANDARD.encode(bytes);content.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{encoded}")}}));}}
+fn optimize_prompt(s:&AppState,v:&Value)->Result<Value,String>{let pid=project_id(v)?;let prompt=strv(v,"prompt")?;if prompt.trim().is_empty(){return Err("请先输入 Prompt".into())}let c=db(s,&pid)?;let settings=model_settings::load(s)?;let selected=generation_channels::resolve(&settings,v,"llm","chat")?;let model=&selected;let base=model["base_url"].as_str().filter(|x|!x.trim().is_empty()).or_else(||model["url"].as_str().filter(|x|!x.trim().is_empty())).unwrap_or("").trim_end_matches('/');if base.is_empty(){return Err("请先在统一渠道配置中添加 LLM 渠道".into())}let endpoint=if base.ends_with("/chat/completions"){base.to_string()}else{format!("{}/chat/completions",base)};let model_name=model["model"].as_str().filter(|x|!x.trim().is_empty()).unwrap_or("gpt-4o-mini");let context=v.get("kind").and_then(Value::as_str).unwrap_or("image");let default_instruction=if context=="video"{"结合用户提供的参考图片，优化为清晰、连贯、可用于 AI 视频生成的中文 Prompt。描述参考图中的主体、环境与视觉风格，并保留原意，强化主体动作、镜头运动和场景变化。保留所有 @ 引用标记及其名称不变。只返回优化后的 Prompt，不要解释。"}else{"结合用户提供的参考图片，优化为具体、可用于 AI 图片生成的中文 Prompt。描述参考图中的主体、构图、色彩与视觉风格，并保留原意，强化光线、材质和画面细节。保留所有 @ 引用标记及其名称不变。只返回优化后的 Prompt，不要解释。"};let custom_instruction=v.get("instruction").and_then(Value::as_str).unwrap_or("").trim();let h3=v["prompt_format"]=="minimax-h3";let instruction=if h3{h3_prompt::instruction(&c,v)?}else if v["prompt_format"]=="wan3.0"{wan_prompt::instruction(v)}else if context=="structured"{custom_instruction.to_string()}else if custom_instruction.is_empty(){default_instruction.to_string()}else{format!("{default_instruction}\n用户的额外优化要求：{custom_instruction}")};let mut content=vec![json!({"type":"text","text":prompt})];if let Some(ids)=v.get("image_media_ids").and_then(Value::as_array){for id in ids.iter().filter_map(Value::as_i64){let item=media(&c,Some(id)).ok_or("参考图片不存在")?;if item["kind"]!="image"{return Err("Prompt 优化参考图必须是图片".into())}let path=item["path"].as_str().ok_or("参考图片路径无效")?;let raster=svg::reference_path(Path::new(path))?;let path=raster.to_str().ok_or("参考图片路径无效")?;let bytes=fs::read(path).map_err(|e|format!("读取参考图片失败：{e}"))?;let mime=match Path::new(path).extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){"jpg"|"jpeg"=>"image/jpeg","webp"=>"image/webp","gif"=>"image/gif",_=>"image/png"};let encoded=base64::engine::general_purpose::STANDARD.encode(bytes);content.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{encoded}")}}));}}
     let timeout_secs = if context == "structured" || h3 { None } else { Some(90) };
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(LLM_CONNECT_TIMEOUT_SECONDS))
@@ -694,7 +870,7 @@ fn import_media_with_name(s:&AppState,v:&Value,display_name:Option<&str>)->Resul
 fn export_media(s:&AppState,v:&Value)->Result<Value,String>{let pid=project_id(v)?;let media_id=opti(v,"media_id").ok_or("缺少媒体 ID")?;let destination=PathBuf::from(strv(v,"destination_path")?);let c=db(s,&pid)?;let source:String=c.query_row("SELECT path FROM media WHERE id=? AND purged_at IS NULL",params![media_id],|r|r.get(0)).map_err(|_|"媒体不存在".to_string())?;if !Path::new(&source).is_file(){return Err("媒体文件不存在".into())}fs::copy(source,&destination).map_err(|e|format!("保存媒体失败：{e}"))?;Ok(json!({"path":destination}))}
 #[allow(dead_code)]
 fn legacy_generate_image(s:&AppState,v:&Value)->Result<Value,String>{
- let pid=project_id(v)?;let prompt=strv(v,"prompt")?;if prompt.trim().is_empty(){return Err("请输入画面描述".into())}let c=db(s,&pid)?;let raw:String=c.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?.ok_or("请先配置图片生成服务")?;let settings:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;let model=&settings["t2i"];let url=model["url"].as_str().unwrap_or("");if url.is_empty(){return Err("请先配置 t2i 服务地址".into())}let body=json!({"prompt":prompt,"aspect_ratio":v.get("aspect_ratio").and_then(Value::as_str).unwrap_or("16:9")});let client=reqwest::blocking::Client::builder().connect_timeout(std::time::Duration::from_secs(15)).timeout(None).build().map_err(|e|e.to_string())?;let mut req=client.post(url).json(&body);if let Some(key)=model["api_key"].as_str().filter(|x|!x.is_empty()){req=req.bearer_auth(key)}let response=req.send().map_err(|e|format!("图片生成请求失败：{e}"))?;let status=response.status();let content_type=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|x|x.to_str().ok()).unwrap_or("").to_string();let bytes=response.bytes().map_err(|e|e.to_string())?;if !status.is_success(){return Err(format!("生成服务返回 {}：{}",status,String::from_utf8_lossy(&bytes)))}let (image,ext)=if bytes.starts_with(b"{"){let result:Value=serde_json::from_slice(&bytes).map_err(|e|format!("无法解析生成结果：{e}"))?;if let Some(encoded)=result.pointer("/data/0/b64_json").or_else(||result.pointer("/data/0/base64")).or_else(||result.get("b64_json")).or_else(||result.get("base64")).and_then(Value::as_str){(base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|e|format!("图片数据解码失败：{e}"))?,"png".to_string())}else if let Some(remote)=result.pointer("/data/0/url").or_else(||result.get("url")).and_then(Value::as_str){let ext=Path::new(remote).extension().and_then(|x|x.to_str()).unwrap_or("png").to_string();let downloaded=client.get(remote).send().and_then(|r|r.error_for_status()).and_then(|r|r.bytes()).map_err(|e|format!("下载生成图片失败：{e}"))?;(downloaded.to_vec(),ext)}else{return Err("生成服务未返回图片 URL 或 base64 数据".into())}}else{(bytes.to_vec(),if content_type.contains("jpeg"){"jpg".into()}else if content_type.contains("webp"){"webp".into()}else{"png".into()})};let root=PathBuf::from(project(s,&pid)?["path"].as_str().ok_or("无效项目路径")?);let dir=root.join("assets").join("images");fs::create_dir_all(&dir).map_err(|e|e.to_string())?;let out=dir.join(format!("{}.{}",Uuid::new_v4(),ext));fs::write(&out,image).map_err(|e|e.to_string())?;let name=format!("t2i-{}.{}",now(),ext);c.execute("INSERT INTO media(name,path,kind,created_at) VALUES(?,?,?,?)",params![name,out.to_string_lossy(),"image",now()]).map_err(|e|e.to_string())?;let id=c.last_insert_rowid();touch(s,&pid);Ok(json!({"id":id,"name":name,"path":out,"kind":"image","created_at":now()}))
+ let pid=project_id(v)?;let prompt=strv(v,"prompt")?;if prompt.trim().is_empty(){return Err("请输入画面描述".into())}let c=db(s,&pid)?;let settings=model_settings::load(s)?;let model=&settings["t2i"];let url=model["url"].as_str().unwrap_or("");if url.is_empty(){return Err("请先配置 t2i 服务地址".into())}let body=json!({"prompt":prompt,"aspect_ratio":v.get("aspect_ratio").and_then(Value::as_str).unwrap_or("16:9")});let client=reqwest::blocking::Client::builder().connect_timeout(std::time::Duration::from_secs(15)).timeout(None).build().map_err(|e|e.to_string())?;let mut req=client.post(url).json(&body);if let Some(key)=model["api_key"].as_str().filter(|x|!x.is_empty()){req=req.bearer_auth(key)}let response=req.send().map_err(|e|format!("图片生成请求失败：{e}"))?;let status=response.status();let content_type=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|x|x.to_str().ok()).unwrap_or("").to_string();let bytes=response.bytes().map_err(|e|e.to_string())?;if !status.is_success(){return Err(format!("生成服务返回 {}：{}",status,String::from_utf8_lossy(&bytes)))}let (image,ext)=if bytes.starts_with(b"{"){let result:Value=serde_json::from_slice(&bytes).map_err(|e|format!("无法解析生成结果：{e}"))?;if let Some(encoded)=result.pointer("/data/0/b64_json").or_else(||result.pointer("/data/0/base64")).or_else(||result.get("b64_json")).or_else(||result.get("base64")).and_then(Value::as_str){(base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|e|format!("图片数据解码失败：{e}"))?,"png".to_string())}else if let Some(remote)=result.pointer("/data/0/url").or_else(||result.get("url")).and_then(Value::as_str){let ext=Path::new(remote).extension().and_then(|x|x.to_str()).unwrap_or("png").to_string();let downloaded=client.get(remote).send().and_then(|r|r.error_for_status()).and_then(|r|r.bytes()).map_err(|e|format!("下载生成图片失败：{e}"))?;(downloaded.to_vec(),ext)}else{return Err("生成服务未返回图片 URL 或 base64 数据".into())}}else{(bytes.to_vec(),if content_type.contains("jpeg"){"jpg".into()}else if content_type.contains("webp"){"webp".into()}else{"png".into()})};let root=PathBuf::from(project(s,&pid)?["path"].as_str().ok_or("无效项目路径")?);let dir=root.join("assets").join("images");fs::create_dir_all(&dir).map_err(|e|e.to_string())?;let out=dir.join(format!("{}.{}",Uuid::new_v4(),ext));fs::write(&out,image).map_err(|e|e.to_string())?;let name=format!("t2i-{}.{}",now(),ext);c.execute("INSERT INTO media(name,path,kind,created_at) VALUES(?,?,?,?)",params![name,out.to_string_lossy(),"image",now()]).map_err(|e|e.to_string())?;let id=c.last_insert_rowid();touch(s,&pid);Ok(json!({"id":id,"name":name,"path":out,"kind":"image","created_at":now()}))
 }
 fn generate_image(s:&AppState,v:&Value)->Result<Value,String>{
  let pid=project_id(v)?;
@@ -705,8 +881,7 @@ fn generate_image(s:&AppState,v:&Value)->Result<Value,String>{
  let c=db(s,&pid)?;
  let reference_ids:Vec<i64>=v.get("image_media_ids").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
  if operation=="i2i"&&reference_ids.is_empty(){return Err("图生图请至少选择一张参考图".into())}
- let raw:String=c.query_row("SELECT value FROM settings WHERE key='models'",[],|r|r.get(0)).optional().map_err(|e|e.to_string())?.ok_or("请先配置图片生成服务")?;
- let settings:Value=serde_json::from_str(&raw).map_err(|e|e.to_string())?;
+ let settings=model_settings::load(s)?;
  let selected=generation_channels::resolve(&settings,v,"image",&operation)?;let model=&selected;let legacy=if model.get("_channel_id").is_some(){model}else{&settings[&operation]};if model["provider"]=="qianwen-token-plan"{return qianwen_image::generate(s,&c,&pid,v,model,&prompt)}let configured=model["base_url"].as_str().filter(|x|!x.trim().is_empty()).or_else(||model["url"].as_str().filter(|x|!x.trim().is_empty())).or_else(||legacy["url"].as_str().filter(|x|!x.trim().is_empty())).unwrap_or("");let url=if configured.contains("/v1/generations/") && v.get("video_mode").is_some(){format!("{}/v1/generations/{}",configured.split("/v1/generations/").next().unwrap_or(configured),operation)}else if configured.contains("/v1/generations/"){configured.to_string()}else if !configured.is_empty(){format!("{}/v1/generations/{}",configured.trim_end_matches('/'),operation)}else{String::new()};
  let provider=model["provider"].as_str().unwrap_or("cast");
  if provider!="openai"&&url.is_empty(){return Err("请先配置图片生成 Base URL".into())}
@@ -768,6 +943,10 @@ fn native_video_request(url:&str,body:&Value,reference_mode:bool)->Result<(Strin
  }
  Ok((endpoint,body))
 }
+fn comfy_video_root(url: &str) -> &str {
+ url.split("/v1/generations/").next().unwrap_or(url).trim_end_matches('/')
+}
+
 fn generate_comfy_video(s:&AppState,c:&Connection,pid:&str,v:&Value,operation:&str,prompt:&str,url:&str,api_key:&str)->Result<Value,String>{
  let body=if v.get("_resume").is_some(){Value::Null}else {
  let (width,height)=h3_dimensions(v.get("aspect_ratio").and_then(Value::as_str).unwrap_or("16:9"),v.get("size").and_then(Value::as_str));let mut body=json!({"prompt":prompt,"width":width,"height":height,"frames":h3_frames(v.get("duration").and_then(Value::as_i64).unwrap_or(5))});
@@ -807,10 +986,11 @@ let submission_client=generation_http::submission_client_builder(url).build().ma
  let generation_id=submission.get("generation_id").and_then(Value::as_str).ok_or("生成服务未返回 generation_id；请确认地址是 /v1/generations/t2v、i2v、ref2v 或 fl2v")?;if let Some(job)=opti(v,"_job_id") {
   let mut payload = v.clone();
   payload.as_object_mut().ok_or("视频请求无效")?.remove("_resume");
-  let resume=json!({"payload":payload,"generation_row_id":gid,"generation_id":generation_id,"url":url,"operation":operation});
+  let workspace_models=v.get("_resume").is_none_or(|resume|resume["workspace_models"]==true);
+  let resume=json!({"payload":payload,"generation_row_id":gid,"generation_id":generation_id,"url":url,"operation":operation,"workspace_models":workspace_models});
   c.execute("UPDATE background_jobs SET resume_json=?,updated_at=? WHERE id=?",params![resume.to_string(),now(),job]).map_err(|e|e.to_string())?;
  }
- let base=url.split("/v1/generations/").next().unwrap_or(url).trim_end_matches('/');
+ let base=comfy_video_root(url);
  let result=loop {std::thread::sleep(std::time::Duration::from_secs(2));let item:Value=client.get(format!("{base}/v1/generations/{generation_id}")).bearer_auth(api_key).send().and_then(|r|r.error_for_status()).and_then(|r|r.json()).map_err(|e|format!("查询生成进度失败：{e}"))?;match item.get("status").and_then(Value::as_str){Some("completed")=>{break item},Some("failed")|Some("cancelled")=>{let err=item.get("error").map(Value::to_string).unwrap_or_else(||"任务失败".into());let _=c.execute("UPDATE generations SET status='failed',error=?,updated_at=? WHERE id=?",params![err,now(),gid]);return Err(format!("视频生成失败：{err}"))},_=>{}}}
  ;let output_url=result.get("result").and_then(Value::as_array).and_then(|x|x.first()).and_then(|x|x.get("url")).and_then(Value::as_str).ok_or("视频任务已完成，但未返回可下载的视频地址")?;let output_url=remote_comfy_url(url,output_url);let download_client=generation_http::submission_client_builder(&output_url).build().map_err(|e|e.to_string())?;let video=download_client.get(&output_url).send().and_then(|r|r.error_for_status()).and_then(|r|r.bytes()).map_err(|e|format!("下载生成视频失败：{e}"))?;
  save_generated_video(s, c, pid, v, operation, gid, "mp4", &video, &result)
@@ -818,7 +998,7 @@ let submission_client=generation_http::submission_client_builder(url).build().ma
 fn reference_media_ids(v:&Value,key:&str)->Result<Vec<i64>,String>{
  match v.get(key){None|Some(Value::Null)=>Ok(vec![]),Some(Value::Array(xs))=>{let mut ids=Vec::new();for x in xs{let id=x.as_i64().ok_or_else(||format!("{key} 必须是媒体 ID 数组"))?;if !ids.contains(&id){ids.push(id)}}Ok(ids)},_=>Err(format!("{key} 必须是媒体 ID 数组"))}
 }
-fn validate_video_request(c: &Connection, v: &Value) -> Result<(String, Value), String> {
+fn validate_video_request(s: &AppState, c: &Connection, v: &Value) -> Result<(String, Value), String> {
  let images = reference_media_ids(v, "image_media_ids")?;
  let videos = reference_media_ids(v, "reference_video_media_ids")?;
  let audios = reference_media_ids(v, "reference_audio_media_ids")?;
@@ -876,9 +1056,7 @@ fn validate_video_request(c: &Connection, v: &Value) -> Result<(String, Value), 
    if !exists { return Err(format!("{label}不存在")); }
   }
  }
- let raw: String = c.query_row("SELECT value FROM settings WHERE key='models'", [], |r| r.get(0))
-  .optional().map_err(|e| e.to_string())?.ok_or("请先在「设置」中配置视频生成服务")?;
- let settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+ let settings = model_settings::load(s)?;
  let mut config = generation_channels::resolve(&settings, v, "video", operation)?;
  if config.get("_channel_id").is_none() {
   let legacy = if operation == "ref2v" && !settings["ref2v"].is_object() { &settings["i2v"] } else { &settings[operation] };
@@ -900,7 +1078,7 @@ fn validate_video_request(c: &Connection, v: &Value) -> Result<(String, Value), 
 fn generate_video(s: &AppState, v: &Value) -> Result<Value, String> {
  let pid = project_id(v)?;
  let c = db(s, &pid)?;
- let (operation, model) = validate_video_request(&c, v)?;
+ let (operation, model) = validate_video_request(s, &c, v)?;
  let prompt = strv(v, "prompt")?;
  if model["provider"] == "qianwen-token-plan" {
   return qianwen_video::generate(s, &c, &pid, v, &operation, &prompt, &model);
@@ -910,7 +1088,7 @@ fn generate_video(s: &AppState, v: &Value) -> Result<Value, String> {
  let url = if configured.contains("/v1/generations/") && operation != "ref2v" {
   configured.to_string()
  } else {
-  let root = configured.split("/v1/generations/").next().unwrap_or(configured).trim_end_matches('/');
+  let root = comfy_video_root(configured);
   format!("{root}/v1/generations/{operation}")
  };
  let mut request = v.clone();
@@ -1070,21 +1248,48 @@ fn stored_video_resume(c: &Connection, raw: Option<String>) -> Result<Value, Str
  Ok(resume)
 }
 
+fn resume_video_model(settings: &Value, resume: &Value, payload: &Value, operation: &str) -> Result<Value, String> {
+ let mut model = generation_channels::resolve(settings, payload, "video", operation)?;
+ let mismatch = "续查视频任务需要与原任务服务地址匹配的渠道配置";
+ let stored_url = strv(resume, "url")?;
+ let qwen = resume["provider"] == "qianwen-token-plan";
+ if qwen != (model["provider"] == "qianwen-token-plan") { return Err(mismatch.into()); }
+ let (configured, original) = if qwen {
+  (qianwen_video::api_root(&model)?, stored_url.as_str())
+ } else {
+  let legacy = if model.get("_channel_id").is_some() { &model } else { &settings[operation] };
+  let configured = model["base_url"].as_str().filter(|url| !url.trim().is_empty())
+   .or_else(||model["url"].as_str()).or_else(||legacy["url"].as_str()).ok_or(mismatch)?;
+  let root = comfy_video_root(configured).to_string();
+  model["api_key"] = json!(model["api_key"].as_str().or_else(||legacy["api_key"].as_str()).unwrap_or(""));
+  (root, comfy_video_root(&stored_url))
+ };
+ let original = reqwest::Url::parse(original).map_err(|_| mismatch)?;
+ if !reqwest::Url::parse(&configured).is_ok_and(|configured| configured == original) { return Err(mismatch.into()); }
+ Ok(model)
+}
+
 fn resume_existing_video(s: &AppState, c: &Connection, pid: &str, id: i64, resume: &Value) -> Result<Value, String> {
  let result = (|| {
   let mut payload = resume["payload"].clone();
   payload["_job_id"] = json!(id);
   payload["_resume"] = resume.clone();
   let operation = strv(resume, "operation")?;
-  let raw: String = c.query_row("SELECT value FROM settings WHERE key='models'", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-  let settings: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-  let model = generation_channels::resolve(&settings, &payload, "video", &operation)?;
+  let settings = model_settings::load(s)?;
+  let model = resume_video_model(&settings, resume, &payload, &operation).or_else(|error| {
+   // Pending tasks from before the workspace migration can still use their project's original channel.
+   if resume["workspace_models"] != true {
+    if let Some(legacy) = model_settings::legacy_from_connection(c)? {
+     return resume_video_model(&legacy, resume, &payload, &operation);
+    }
+   }
+   Err(error)
+  })?;
   let prompt = strv(&payload, "prompt")?;
   if resume["provider"] == "qianwen-token-plan" {
    qianwen_video::generate(s, c, pid, &payload, &operation, &prompt, &model)
   } else {
-   let legacy = if model.get("_channel_id").is_some() { &model } else { &settings[&operation] };
-   let key = model["api_key"].as_str().or_else(|| legacy["api_key"].as_str()).unwrap_or("");
+   let key = model["api_key"].as_str().unwrap_or("");
    generate_comfy_video(s, c, pid, &payload, &operation, &prompt, &strv(resume, "url")?, key)
   }
  })();

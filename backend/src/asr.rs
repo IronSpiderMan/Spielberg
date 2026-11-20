@@ -26,8 +26,7 @@ fn result_text(result: &Value, qwen: bool) -> Result<String, String> {
 pub(super) fn transcribe(s: &AppState, v: &Value) -> Result<Value, String> {
     let pid = project_id(v)?;
     let c = db(s, &pid)?;
-    let raw: Option<String> = c.query_row("SELECT value FROM settings WHERE key='models'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-    let settings: Value = serde_json::from_str(raw.as_deref().unwrap_or("{}")).map_err(|e| e.to_string())?;
+    let settings = model_settings::load(s)?;
     let config = generation_channels::resolve(&settings, v, "asr", "asr")?;
     let url = endpoint(&config)?;
     let (bytes, format, media_id) = if let Some(data) = v.get("audio_data_url") {
