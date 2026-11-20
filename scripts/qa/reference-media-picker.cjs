@@ -12,7 +12,7 @@ const fs = require('node:fs');
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
       localStorage.setItem('spielberg-theme', 'dark');
-      const project = { id: 'qa-reference-media', name: '音视频参考回归', path: '/fixture', updated_at: '刚刚' };
+      const project = { id: 'qa-reference-media', name: '参考素材选择回归', path: '/fixture', updated_at: '刚刚' };
       const media = [
         { id: 101, name: '卧室.png', kind: 'image' },
         { id: 103, name: '镜头运动.mp4', kind: 'video' },
@@ -20,6 +20,7 @@ const fs = require('node:fs');
         { id: 105, name: '猫叫.wav', kind: 'audio' },
         { id: 106, name: '旁白.wav', kind: 'audio' },
         { id: 107, name: '雨声.wav', kind: 'audio' },
+        { id: 108, name: '旧街道.png', kind: 'image' },
       ].map(item => ({ ...item, path: item.kind === 'image' ? '/spielberg-logo-s.png' : `/fixture/${item.id}`, created_at: '2026-11-06' }));
       const asset = (id, name, category, audios) => ({ id, name, category, audios, enabled: true, description: '', design_media_id: null, images: [] });
       const assets = [
@@ -32,6 +33,7 @@ const fs = require('node:fs');
           { ...media[0], name: '不应作为音频显示的图片' },
         ]),
       ];
+      assets[0].images = [{ ...media.find(item => item.id === 108), name: '街道场景参考' }];
       const scene = { id: 1, scene_id: 1, title: '混合来源参考', description: '保留片段描述', prompt: '人物轻声说话，镜头缓慢推进', sort_order: 0,
         first_media_id: null, last_media_id: null, reference_media_id: null, videos: [],
         generation_options: { video_mode: 'i2v', reference_media_ids: [101], duration: 5, aspect_ratio: '16:9' } };
@@ -74,20 +76,47 @@ const fs = require('node:fs');
     };
     await edit();
     const editor = page.locator('.scene-editor-page');
+    const image = editor.getByRole('region', { name: '参考图片', exact: true });
     const video = editor.getByRole('region', { name: '参考视频', exact: true });
     const audio = editor.getByRole('region', { name: '参考音频', exact: true });
     const selectedIds = section => section.locator('.reference-media-selected-item').evaluateAll(items => items.map(item => Number(item.dataset.mediaId)));
+    const imageIds = () => image.locator('[data-reference-id]').evaluateAll(items => items.map(item => Number(item.dataset.referenceId)));
     const openPicker = async (kind, source = '素材库') => {
-      await editor.getByRole('button', { name: `添加参考${kind}`, exact: true }).click();
-      await page.locator('.reference-media-source-menu:visible').getByRole('button', { name: `从${source}选择`, exact: true }).click();
-      const dialog = page.locator('.reference-media-modal:visible');
+      const addLabel = kind === '图片' ? '添加参考图' : `添加参考${kind}`;
+      await editor.getByRole('button', { name: addLabel, exact: true }).click();
+      await page.locator('.reference-source-menu:visible').getByRole('button', { name: `从${source}选择`, exact: true }).click();
+      const dialog = page.locator('.media-picker-dialog:visible');
       await dialog.waitFor();
       await dialog.getByText(`选择参考${kind}`, { exact: true }).waitFor();
+      await dialog.getByRole('textbox', { name: `搜索参考${kind}`, exact: true }).waitFor();
       return dialog;
     };
-    const finish = dialog => dialog.getByRole('button', { name: '完成选择', exact: true }).click();
+    const finish = async dialog => {
+      await dialog.getByRole('button', { name: '完成选择', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+    const dialogWidth = dialog => dialog.evaluate(element => element.offsetWidth);
 
-    let dialog = await openPicker('视频');
+    fs.mkdirSync('/tmp/spielberg-reference-media', { recursive: true });
+    let dialog = await openPicker('图片');
+    const pickerWidth = await dialogWidth(dialog);
+    assert.equal(await dialog.getByRole('tab', { name: '素材库', exact: true }).getAttribute('aria-selected'), 'true');
+    await dialog.getByRole('textbox', { name: '搜索参考图片', exact: true }).fill('旧街道');
+    await dialog.getByRole('button', { name: '选择素材 旧街道.png', exact: true }).click();
+    assert.deepEqual(await imageIds(), [101, 108]);
+    await page.screenshot({ path: '/tmp/spielberg-reference-media/desktop-image-picker.png', animations: 'disabled' });
+    await dialog.getByRole('tab', { name: '资产库', exact: true }).click();
+    const alias = dialog.getByRole('button', { name: '取消选择资产图片 魏来 · 街道场景参考', exact: true });
+    assert.equal(await alias.getAttribute('aria-pressed'), 'true');
+    await alias.click();
+    assert.deepEqual(await imageIds(), [101]);
+    await finish(dialog);
+
+    dialog = await openPicker('视频');
+    assert.equal(await dialogWidth(dialog), pickerWidth, 'Image and video pickers share the same width');
+    await page.screenshot({ path: '/tmp/spielberg-reference-media/desktop-video-picker.png', animations: 'disabled' });
+    await dialog.getByRole('button', { name: '预览视频 镜头运动.mp4', exact: true }).click();
+    await page.getByRole('button', { name: '关闭视频预览', exact: true }).click();
     await dialog.getByRole('button', { name: '选择参考视频 镜头运动.mp4', exact: true }).click();
     await finish(dialog);
     assert.deepEqual(await selectedIds(video), [103]);
@@ -95,6 +124,7 @@ const fs = require('node:fs');
     await page.getByRole('button', { name: '关闭视频预览', exact: true }).click();
 
     dialog = await openPicker('音频');
+    assert.equal(await dialogWidth(dialog), pickerWidth, 'Image and audio pickers share the same width');
     await dialog.getByLabel('搜索参考音频', { exact: true }).fill('魏来台词');
     await dialog.getByRole('button', { name: '选择参考音频 魏来台词录音原文件.wav', exact: true }).click();
     await dialog.getByLabel('搜索参考音频', { exact: true }).fill('');
@@ -125,13 +155,11 @@ const fs = require('node:fs');
     dialog = await openPicker('音频', '资产库');
     assert.equal(await dialog.getByRole('tab', { name: '资产库', exact: true }).getAttribute('aria-selected'), 'true');
     await dialog.getByRole('button', { name: `选择参考音频 额外角色 · ${extraName}`, exact: true }).click();
-    fs.mkdirSync('/tmp/spielberg-reference-media', { recursive: true });
     await page.screenshot({ path: '/tmp/spielberg-reference-media/desktop-asset-picker.png', animations: 'disabled' });
     await finish(dialog);
     assert.deepEqual(await selectedIds(audio), [105, 106, 109]);
     assert.equal(await audio.locator('audio[controls]').count(), 3);
 
-    fs.mkdirSync('/tmp/spielberg-reference-media', { recursive: true });
     const desktopVideo = await video.boundingBox();
     const desktopAudio = await audio.boundingBox();
     assert(Math.abs(desktopVideo.y - desktopAudio.y) < 3, 'Video and audio references should share a row on desktop');
@@ -152,6 +180,7 @@ const fs = require('node:fs');
     await editor.waitFor({ state: 'hidden' });
     const saved = await page.evaluate(() => window.__qaData.episodes[0].clips[0]);
     assert.equal(saved.description, '保留片段描述');
+    assert.deepEqual(saved.generation_options.reference_media_ids, [101]);
     assert.deepEqual(saved.generation_options.reference_video_media_ids, [103]);
     assert.deepEqual(saved.generation_options.reference_audio_media_ids, [105, 106, 109]);
     await edit();
@@ -163,8 +192,24 @@ const fs = require('node:fs');
     assert.equal(request.operation, 'ref2v');
     assert.deepEqual(request.reference_video_media_ids, [103]);
     assert.deepEqual(request.reference_audio_media_ids, [105, 106, 109]);
+
+    await page.getByRole('menuitem', { name: '工作台', exact: true }).click();
+    await page.getByRole('tab', { name: '视频生成', exact: true }).click();
+    const studio = page.locator('.video-creation-split');
+    await studio.getByRole('tab', { name: '全能参考', exact: true }).click();
+    await studio.getByRole('textbox', { name: '画面描述', exact: true }).fill('镜头推进，参考 @魏来.街道场景参考');
+    await studio.getByRole('button', { name: '添加参考图', exact: true }).click();
+    await page.locator('.reference-source-menu:visible').getByRole('button', { name: '从资产库选择', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: '选择参考图片', exact: true });
+    await dialog.getByRole('button', { name: '选择素材 魏来 · 街道场景参考', exact: true }).click();
+    await dialog.getByText('1 / 9', { exact: true }).waitFor();
+    await dialog.getByRole('tab', { name: '素材库', exact: true }).click();
+    await dialog.getByRole('button', { name: '选择素材 卧室.png', exact: true }).click();
+    await dialog.getByText('2 / 9', { exact: true }).waitFor();
+    await finish(dialog);
+    assert.equal(await studio.locator('.video-reference-previews figure').count(), 2);
     assert.deepEqual(errors, []);
-    console.log('PASS: video preview, audio library/asset selection, alias/legacy categories, shared IDs/limits, removal, mobile layout, save/reopen and generation payload');
+    console.log('PASS: shared media picker, source tabs, preview, aliases, selection limits, mobile layout, clip payload and studio references');
   } catch (error) {
     if (page) {
       fs.mkdirSync('/tmp/spielberg-reference-media', { recursive: true });

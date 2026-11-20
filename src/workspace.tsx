@@ -13,6 +13,9 @@ import { sceneVideoPrompt } from "./core";
 import { ClipFramePicker } from "./components/ClipFramePicker";
 import { ClipReferenceImagePicker } from "./components/generation/ClipReferenceImagePicker";
 import { ReferenceMediaPicker } from "./components/generation/ReferenceMediaPicker";
+import { ReferenceSourceMenu } from "./components/generation/ReferenceSourceMenu";
+import { imagePickerSources } from "./components/generation/image-picker-sources";
+import { MediaPickerDialog } from "./components/MediaPickerDialog";
 import { buildVideoRequest } from "./generation-request";
 import { clipDefaultFields, sceneGenerationOptions, sceneVideos, sharedClipReferences } from "./scene-generation";
 import { RoleImagePicker } from "./components/RoleImagePicker";
@@ -62,6 +65,7 @@ ChevronRight,
 Pencil,
 Download,
 Film,
+FolderOpen,
 ImagePlus,
 Play,
 Plus,
@@ -1345,9 +1349,7 @@ function ClipImageField({
   prompt: string;
   ratio: string;
 }) {
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [rolesOpen, setRolesOpen] = useState(false);
-  const [assetsOpen, setAssetsOpen] = useState(false);
+  const [picker, setPicker] = useState<"library" | "assets" | "frames" | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [generatorSource, setGeneratorSource] = useState<Media | null>(null);
   const [generatorBusy, setGeneratorBusy] = useState(false);
@@ -1368,7 +1370,7 @@ function ClipImageField({
           className={
             selected ? "scene-image-preview has-image" : "scene-image-preview"
           }
-          onClick={() => selected ? setPreviewOpen(true) : setAssetsOpen(true)}
+          onClick={() => selected ? setPreviewOpen(true) : setPicker("library")}
           aria-label={selected ? `预览${label}` : `选择${label}`}
         >
           {selected ? (
@@ -1387,28 +1389,22 @@ function ClipImageField({
           )}
         </button>
         <div className="scene-image-actions">
-          <Dropdown trigger="click" popupVisible={sourcesOpen} onVisibleChange={setSourcesOpen} unmountOnExit={false}
-            droplist={<div className="scene-source-menu" onClick={() => setSourcesOpen(false)}>
-              <Button type="text" icon={<ImagePlus size={15} />} onClick={() => setAssetsOpen(true)}>从素材库选择</Button>
-              <Button type="text" icon={<Users size={15} />} onClick={() => setRolesOpen(true)}>从资产中选择</Button>
-              <ClipFramePicker data={data} reload={reload} onSelect={media => onChange(media.id)}/>
-              <Button type="text" icon={<Upload size={15} />} onClick={onUpload}>上传图片</Button>
-            </div>}
-          >
-            <Button size="small">{selected ? "替换" : "选择图片"}<ChevronDown size={13}/></Button>
-          </Dropdown>
+          <ReferenceSourceMenu label={selected ? `替换${label}` : "选择图片"} triggerText={selected ? "替换" : "选择图片"} items={[
+            { label: "从素材库选择", icon: <FolderOpen size={15}/>, onClick: () => setPicker("library") },
+            { label: "从资产库选择", icon: <Users size={15}/>, onClick: () => setPicker("assets") },
+            { label: "从片段选择", icon: <Film size={15}/>, onClick: () => setPicker("frames") },
+            { label: "上传图片", icon: <Upload size={15}/>, onClick: onUpload },
+          ]} />
           <Button type="text" size="small" icon={<Sparkles size={14}/>} onClick={onGenerate}>生成图片</Button>
         </div>
       </div>
       <ImagePreviewModal media={selected||null} title={label} visible={previewOpen} onClose={()=>setPreviewOpen(false)} />
-      <AssetImagePicker
-        visible={assetsOpen}
-        label={label}
-        value={value}
-        data={data}
-        onSelect={id => { onChange(id); setAssetsOpen(false); }}
-        onClose={() => setAssetsOpen(false)}
-      />
+      <MediaPickerDialog kind="image" title={`选择${label}`} visible={picker === "library" || picker === "assets"}
+        sources={imagePickerSources(data, true)} initialSource={picker === "assets" ? "assets" : "library"}
+        selectedIds={value === null ? [] : [value]} onClose={() => setPicker(null)}
+        onSelect={item => { onChange(item.id); setPicker(null); }} onUpload={() => { setPicker(null); onUpload(); }} />
+      <ClipFramePicker data={data} reload={reload} onSelect={media => onChange(media.id)}
+        visible={picker === "frames"} onClose={() => setPicker(null)} />
       <Modal
         className="image-generator-modal"
         title={`${label} · 图生图`}
@@ -1436,8 +1432,6 @@ function ClipImageField({
           }}
         />}
       </Modal>
-      <RoleImagePicker title={`为${label}选择资产图片`} visible={rolesOpen} roles={data.assets} selectedIds={value===null?[]:[value]}
-        onSelect={media=>{onChange(media.id);setRolesOpen(false);}} onClose={()=>setRolesOpen(false)} />
     </div>
   );
 }

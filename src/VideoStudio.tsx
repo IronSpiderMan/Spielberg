@@ -120,11 +120,13 @@ export function VideoStudio({ data, reload }: { data: Snapshot; reload: () => vo
           {cap?.last_frame && <Form.Item label="尾帧（可选）"><ImageAssetSelect media={images} value={last} onChange={setLast} label="尾帧（可选）" disabled={disabled} /></Form.Item>}
         </>}
         {mode === "i2v" && <Form.Item label={`参考图片 · ${referenceIds.length} / 9`}>
-          <ReferenceImagePicker media={images} value={refs} mentionedIds={mentions.flatMap(item => item.media ? [item.media.id] : [])} presentation="select" disabled={disabled} ariaLabel="视频参考图片"
-            onChange={ids => { if (new Set([...ids, ...mentions.flatMap(item => item.media ? [item.media.id] : [])]).size > 9) Message.warning("最多选择 9 张参考图"); else setRefs(ids); }} />
+          <ReferenceImagePicker media={images} assets={data.assets} value={refs} mentionedIds={mentions.flatMap(item => item.media ? [item.media.id] : [])}
+            presentation="dialog" disabled={disabled} ariaLabel="添加参考图" maxImages={9}
+            onChange={setRefs} onUpload={() => fileInput.current?.click()} />
           {mentions.filter(item => !item.media).map(item => <Tag color="red" key={item.id}>{item.name} 缺少图片</Tag>)}
         </Form.Item>}
-        {mode !== "t2v" && <Form.Item><Button icon={<Upload size={15} />} disabled={disabled} onClick={() => fileInput.current?.click()}>上传参考图片</Button><input ref={fileInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" multiple={mode === "i2v"} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void importImages(files); }} /></Form.Item>}
+        {mode === "fl2v" && <Form.Item><Button icon={<Upload size={15} />} disabled={disabled} onClick={() => fileInput.current?.click()}>上传参考图片</Button></Form.Item>}
+        {mode !== "t2v" && <input ref={fileInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" multiple={mode === "i2v"} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void importImages(files); }} />}
         {mode === "i2v" && !!cap?.max_videos && <ReferenceMediaPicker projectId={data.project.id} media={data.media} assets={data.assets} videoIds={referenceVideos} audioIds={referenceAudios} reload={reload} disabled={busy || uploading || optimizing} onUploading={setUploadingReferences} onChange={(kind, ids) => kind === "video" ? setReferenceVideos(ids) : setReferenceAudios(ids)} />}
         <VideoModelFields disabled={disabled} choice={generation.choice} mode={mode} duration={duration} onDuration={setDuration} ratio={ratio} size={size} onSize={value=>{setRatio(value.ratio);setSize(value.size);}} resolution={resolution} onResolution={setResolution} audio={audio} onAudio={setAudio}/>
         {qianwen&&mode==="i2v"&&<p className="helper">使用 [Image 1]、[Image 2] 引用所选图片。{cap?.max_videos?"参考视频支持 MP4/MOV，音频支持 MP3/WAV；视频和音频各自总时长不超过 15 秒，输入视频与输出视频总时长不超过 30 秒。":""}</p>}

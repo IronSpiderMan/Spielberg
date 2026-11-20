@@ -70,9 +70,6 @@
 .scene-editor-page .scene-image-actions { display: flex; justify-content: space-between; gap: 4px; }
 .scene-editor-page .scene-image-actions .arco-btn { padding: 0 7px; font-size: 11px; height: 28px; gap: 4px; }
 .scene-editor-page .scene-image-actions .arco-btn-text { padding-right: 0; }
-.scene-source-menu { display: flex; flex-direction: column; gap: 3px; min-width: 170px; padding: 6px; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 8px; box-shadow: var(--ui-shadow); }
-.scene-source-menu > .arco-btn { justify-content: flex-start; width: 100%; border: 0 !important; background: transparent !important; color: var(--ui-secondary-text) !important; }
-.scene-source-menu > .arco-btn:hover { background: var(--ui-subtle) !important; }
 .scene-editor-page .scene-video-panel { max-width: none; padding: 0; margin: 14px 0 0; border: 0; border-top: 1px solid var(--ui-border); border-radius: 0 !important; background: transparent; }
 .scene-editor-page .generation-inputs { padding: 14px 0; margin: 0; gap: 8px 16px; border: 0; min-height: 48px; }
 .scene-editor-page .generation-inputs .arco-checkbox { font-size: 12px; color: var(--ui-secondary-text); }

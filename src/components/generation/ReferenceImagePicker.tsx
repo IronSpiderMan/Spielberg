@@ -1,8 +1,11 @@
 import { ImagePreviewModal } from "../ImagePreviewModal";
+import { MediaPickerDialog } from "../MediaPickerDialog";
 import { Input, Select } from "@arco-design/web-react";
-import { X, ZoomIn } from "lucide-react";
+import { FolderOpen, Upload, Users, X, ZoomIn } from "lucide-react";
 import { useEffect, useState } from "react";
-import { imageUrl, type Media } from "../../core";
+import { imageUrl, type Asset, type Media } from "../../core";
+import { imagePickerSources } from "./image-picker-sources";
+import { ReferenceSourceMenu } from "./ReferenceSourceMenu";
 
 export function ImageAssetSelect({ media, value, onChange, label, disabled = false }: {
   media: Media[];
@@ -22,19 +25,23 @@ export function ImageAssetSelect({ media, value, onChange, label, disabled = fal
 
 // Both presentations share selection, removal and preview behavior. Mentioned
 // images can be shown alongside selected images without making them removable.
-export function ReferenceImagePicker({ media, value, onChange, mentionedIds = [], presentation = "gallery", disabled = false, ariaLabel = "参考图片", onPreview }: {
+export function ReferenceImagePicker({ media, assets = [], value, onChange, mentionedIds = [], presentation = "gallery", disabled = false, ariaLabel = "参考图片", onPreview, onUpload, maxImages }: {
   media: Media[];
+  assets?: Asset[];
   value: number[];
   onChange: (ids: number[]) => void;
   mentionedIds?: number[];
-  presentation?: "gallery" | "select";
+  presentation?: "gallery" | "dialog";
   disabled?: boolean;
   ariaLabel?: string;
   onPreview?: (media: Media) => void;
+  onUpload?: () => void;
+  maxImages?: number;
 }) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(24);
   const [preview, setPreview] = useState<Media | null>(null);
+  const [picker, setPicker] = useState<"library" | "assets" | null>(null);
   useEffect(() => setLimit(24), [query]);
   const images = media.filter(item => item.kind === "image").sort((a, b) => {
     const byDate = Date.parse(b.created_at) - Date.parse(a.created_at);
@@ -42,14 +49,21 @@ export function ReferenceImagePicker({ media, value, onChange, mentionedIds = []
   });
   const filtered = images.filter(item => item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const shownIds = [...new Set([...value, ...mentionedIds])];
+  const full = maxImages !== undefined && shownIds.length >= maxImages;
   const remove = (id: number) => onChange(value.filter(item => item !== id));
   const showPreview = (item: Media) => onPreview ? onPreview(item) : setPreview(item);
 
   return <>
-    {presentation === "select" ? <>
-      <Select aria-label={ariaLabel} mode="multiple" showSearch value={value} disabled={disabled} onChange={onChange}
-        options={media.filter(item => item.kind === "image").map(item => ({ label: item.name, value: item.id }))}
-        placeholder="从素材库选择参考图片" />
+    {presentation === "dialog" ? <>
+      <ReferenceSourceMenu label={ariaLabel} disabled={disabled} items={[
+        { label: "从素材库选择", icon: <FolderOpen size={15} />, onClick: () => setPicker("library") },
+        { label: "从资产库选择", icon: <Users size={15} />, onClick: () => setPicker("assets") },
+        ...(onUpload ? [{ label: "上传图片", icon: <Upload size={15} />, onClick: onUpload, disabled: full }] : []),
+      ]} />
+      <MediaPickerDialog kind="image" title="选择参考图片" visible={!!picker} sources={imagePickerSources({ media, assets })}
+        initialSource={picker ?? undefined} searchLabel="搜索参考图片" multiple selectedIds={value} includedIds={mentionedIds}
+        maxSelected={maxImages} busy={disabled} onClose={() => setPicker(null)} onUpload={onUpload}
+        onSelect={item => value.includes(item.id) ? remove(item.id) : onChange([...value, item.id])} />
       <div className="video-reference-previews">{shownIds.map((id, index) => {
         const item = images.find(image => image.id === id);
         return item && <figure key={id}>

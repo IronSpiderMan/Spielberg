@@ -1,0 +1,25 @@
+.reference-source-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 170px;
+  padding: 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow);
+}
+
+.reference-source-menu > .arco-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.reference-source-menu > .arco-btn:not(:disabled) {
+  color: var(--ui-secondary-text);
+}
+
+.reference-source-menu > .arco-btn:not(:disabled):hover,
+.reference-source-menu > .arco-btn:not(:disabled):focus-visible {
+  background: var(--ui-subtle);
+}

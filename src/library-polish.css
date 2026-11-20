@@ -292,8 +292,6 @@ html .app .content:has(> .asset-library) {
 .asset-image-picker .media-option-selected { position: absolute; inset: 8px auto auto 8px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 5px; background: var(--ui-primary); color: var(--ui-on-primary); font-size: 11px; line-height: 1.3; pointer-events: none; }
 .asset-image-picker .media-option-select > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asset-image-picker .media-option-select:focus-visible { outline-offset: -3px; }
-.asset-picker-empty { display: flex; flex-direction: column; align-items: center; padding-bottom: 16px; }
-.asset-picker-empty .arco-empty { padding-bottom: 16px; }
 
 @media (hover: none) {
   .asset-image-picker .media-option-zoom { opacity: 1; transform: none; }

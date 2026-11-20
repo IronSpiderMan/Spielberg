@@ -1,8 +1,8 @@
-import { Button, Empty, Modal, Tag } from "@arco-design/web-react";
-import {assetCategoryLabel} from "../asset-categories";
-import { imageUrl, type Media, type Asset } from "../core";
+import type { Asset, Media } from "../core";
+import { MediaPickerDialog } from "./MediaPickerDialog";
+import { assetImagePickerSource } from "./generation/image-picker-sources";
 
-export function RoleImagePicker({ visible, title, roles, selectedIds, onSelect, onClose, multiple = false, disabled = false, showPrimary = true }: {
+export function RoleImagePicker({ visible, title, roles, selectedIds, onSelect, onClose, multiple = false }: {
   visible: boolean;
   title: string;
   roles: Asset[];
@@ -10,23 +10,8 @@ export function RoleImagePicker({ visible, title, roles, selectedIds, onSelect, 
   onSelect: (media: Media) => void;
   onClose: () => void;
   multiple?: boolean;
-  disabled?: boolean;
-  showPrimary?: boolean;
 }) {
-  return <Modal title={title} visible={visible} onCancel={onClose}
-    footer={multiple ? <Button type="primary" onClick={onClose}>完成</Button> : null}>
-    <div className="role-image-groups">
-      {roles.map(role => <div key={role.id}>
-        <b>{role.name}</b> <Tag>{assetCategoryLabel(role.category)}</Tag>
-        <div className="media-picker">{role.images.map(media => <button type="button" key={media.id}
-          className={`media-option${selectedIds.includes(media.id) ? " selected" : ""}`} disabled={disabled}
-          aria-pressed={selectedIds.includes(media.id)} aria-label={`选择资产图片 ${role.name} · ${media.name}`} onClick={() => onSelect(media)}>
-          <img src={imageUrl(media)} alt="" />
-          <span>{showPrimary && media.id === role.design_media_id ? `主图 · ${media.name}` : media.name}</span>
-        </button>)}</div>
-        {!role.images.length && <p className="subtle">该资产还没有图片</p>}
-      </div>)}
-      {!roles.some(role => role.images.length) && <Empty description="资产中还没有图片" />}
-    </div>
-  </Modal>;
+  return <MediaPickerDialog visible={visible} kind="image" title={title} sources={[assetImagePickerSource(roles, true)]}
+    searchLabel="搜索资产图片" multiple={multiple} selectedIds={selectedIds} onClose={onClose} onSelect={onSelect}
+    getChoiceLabel={(media, selected, group) => `${multiple && selected ? "取消选择资产图片" : "选择资产图片"} ${group?.name} · ${media.name}`} />;
 }

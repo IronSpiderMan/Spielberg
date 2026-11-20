@@ -1,11 +1,13 @@
-import { Button, Dropdown, Empty, Input, Message, Modal, Tabs, Tag } from "@arco-design/web-react";
-import { Check, ChevronDown, Film, FolderOpen, Music2, Play, Plus, Search, Upload, Users, X } from "lucide-react";
+import { Button, Message } from "@arco-design/web-react";
+import { Film, FolderOpen, Music2, Play, Upload, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { uploadMedia } from "../../api";
 import { assetCategoryLabel, supportsAudioReferences } from "../../asset-categories";
 import AssetThumbnail from "../../AssetThumbnail";
 import { imageUrl, type Asset, type Media } from "../../core";
+import { MediaPickerDialog, type MediaPickerSource } from "../MediaPickerDialog";
 import { VideoPreviewModal } from "../VideoPreviewModal";
+import { ReferenceSourceMenu } from "./ReferenceSourceMenu";
 import "./reference-media-picker.css";
 
 type ReferenceKind = "video" | "audio";
@@ -27,9 +29,7 @@ export function ReferenceMediaPicker({ projectId, media, assets = [], videoIds =
 }) {
   const [uploaded, setUploaded] = useState<Media[]>([]);
   const [uploading, setUploading] = useState<ReferenceKind | null>(null);
-  const [sourceMenu, setSourceMenu] = useState<ReferenceKind | null>(null);
   const [picker, setPicker] = useState<{ kind: ReferenceKind; source: ReferenceSource } | null>(null);
-  const [query, setQuery] = useState("");
   const [preview, setPreview] = useState<Media | null>(null);
   const inProgress = useRef(false);
   const inputs = useRef<Partial<Record<ReferenceKind, HTMLInputElement | null>>>({});
@@ -41,11 +41,9 @@ export function ReferenceMediaPicker({ projectId, media, assets = [], videoIds =
   // Asset audio names are aliases. Keep the library's file name when available,
   // but allow saved asset references to render even before the media refresh.
   const available = new Map([...audioAssets.flatMap(asset => asset.audios || []), ...library].map(item => [item.id, item]));
-  useEffect(() => { setUploaded([]); setPicker(null); setPreview(null); setSourceMenu(null); }, [projectId]);
+  useEffect(() => { setUploaded([]); setPicker(null); setPreview(null); }, [projectId]);
   const idsFor = (kind: ReferenceKind) => kind === "video" ? videoIds : audioIds;
-  const openPicker = (kind: ReferenceKind, source: ReferenceSource) => {
-    setSourceMenu(null); setQuery(""); setPicker({ kind, source });
-  };
+  const openPicker = (kind: ReferenceKind, source: ReferenceSource) => setPicker({ kind, source });
   const toggle = (kind: ReferenceKind, id: number) => {
     if (locked) return;
     const ids = idsFor(kind);
@@ -74,41 +72,42 @@ export function ReferenceMediaPicker({ projectId, media, assets = [], videoIds =
   const videoThumbnail = (item: Media) => <button type="button" className="reference-media-thumbnail" aria-label={`预览参考视频 ${item.name}`} onClick={() => setPreview(item)}>
     <AssetThumbnail media={item} projectId={projectId} /><span className="reference-media-play"><Play size={15} fill="currentColor" /></span>
   </button>;
-  const option = (item: Media, asset?: Asset) => {
-    if (!picker) return null;
-    const selected = idsFor(picker.kind).includes(item.id);
-    const name = asset ? `${asset.name} · ${item.name}` : item.name;
-    return <article className={`reference-media-option${selected ? " is-selected" : ""}`} key={item.id}>
-      {picker.kind === "video" && videoThumbnail(item)}
-      <div className="reference-media-option-content">
-        <span className="reference-media-name" title={item.name}>{item.name}</span>
-        {picker.kind === "audio" && <audio src={imageUrl(item)} controls preload="none" aria-label={`试听 ${name}`} />}
-      </div>
-      <Button size="small" type={selected ? "primary" : "secondary"} icon={selected ? <Check size={14} /> : <Plus size={14} />}
-        aria-label={`${selected ? "取消选择" : "选择"}参考${referenceLabel(picker.kind)} ${name}`} aria-pressed={selected}
-        disabled={locked || (!selected && idsFor(picker.kind).length >= limit)} onClick={() => toggle(picker.kind, item.id)}>{selected ? "已选择" : "选择"}</Button>
-    </article>;
+  const sourcesFor = (kind: ReferenceKind): MediaPickerSource[] => {
+    const label = referenceLabel(kind);
+    const sources: MediaPickerSource[] = [{
+      id: "library",
+      label: "素材库",
+      items: library.filter(item => item.kind === kind),
+      empty: `素材库中暂无${label}，可从本地上传`,
+      searchPlaceholder: `搜索${label}素材名称`,
+    }];
+    if (kind === "audio") sources.push({
+      id: "assets",
+      label: "资产库",
+      empty: "暂无可用音频，请先在人物或生物资产中添加音频参考",
+      searchPlaceholder: "搜索资产名称或音频名称",
+      groups: audioAssets.map(asset => ({
+        id: asset.id,
+        name: asset.name,
+        tag: assetCategoryLabel(asset.category),
+        items: (asset.audios || []).filter(item => item.kind === "audio"),
+      })),
+    });
+    return sources;
   };
-  const search = query.trim().toLocaleLowerCase();
-  const filteredMedia = library.filter(item => item.kind === picker?.kind && item.name.toLocaleLowerCase().includes(search));
-  const assetGroups = audioAssets.map(asset => ({ asset, audios: (asset.audios || []).filter(item => item.kind === "audio" &&
-    `${asset.name} ${assetCategoryLabel(asset.category)} ${item.name}`.toLocaleLowerCase().includes(search)) })).filter(group => group.audios.length);
 
   return <div className="reference-media-picker">
     <div className="reference-media-panels">
       {(["video", "audio"] as const).map(kind => {
         const label = referenceLabel(kind), title = `${shared ? "共享" : ""}参考${label}`, ids = idsFor(kind), Icon = kind === "video" ? Film : Music2;
-        return <section key={kind} className="reference-media-panel" aria-label={title}>
+        return <section key={`${projectId}:${kind}`} className="reference-media-panel" aria-label={title}>
           <div className="reference-media-heading">
             <div className="reference-media-title"><Icon size={15} /><h3>{title}</h3><span className="reference-media-count">{countLabel(ids.length)}</span></div>
-            <Dropdown trigger="click" popupVisible={sourceMenu === kind && !locked} onVisibleChange={visible => setSourceMenu(visible ? kind : null)}
-              droplist={<div className="reference-media-source-menu" onClick={() => setSourceMenu(null)}>
-                <Button type="text" icon={<FolderOpen size={15} />} onClick={() => openPicker(kind, "library")}>从素材库选择</Button>
-                {kind === "audio" && <Button type="text" icon={<Users size={15} />} onClick={() => openPicker(kind, "assets")}>从资产库选择</Button>}
-                <Button type="text" disabled={ids.length >= limit} icon={<Upload size={15} />} onClick={() => inputs.current[kind]?.click()}>上传参考{label}</Button>
-              </div>}>
-              <Button size="mini" disabled={locked} loading={uploading === kind} aria-label={`添加参考${label}`} icon={<Plus size={13} />}>添加<ChevronDown size={12} /></Button>
-            </Dropdown>
+            <ReferenceSourceMenu label={`添加参考${label}`} disabled={locked} loading={uploading === kind} items={[
+              { label: "从素材库选择", icon: <FolderOpen size={15} />, onClick: () => openPicker(kind, "library") },
+              ...(kind === "audio" ? [{ label: "从资产库选择", icon: <Users size={15} />, onClick: () => openPicker(kind, "assets") }] : []),
+              { label: `上传参考${label}`, icon: <Upload size={15} />, disabled: ids.length >= limit, onClick: () => inputs.current[kind]?.click() },
+            ]} />
             <input ref={element => { inputs.current[kind] = element; }} hidden type="file" multiple disabled={locked} aria-label={`上传参考${label}`} accept={kind === "video" ? ".mp4,.mov,.webm,.mkv" : ".mp3,.wav,.m4a,.aac,.ogg,.flac"}
               onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void upload(kind, files); }} />
           </div>
@@ -127,21 +126,14 @@ export function ReferenceMediaPicker({ projectId, media, assets = [], videoIds =
       })}
     </div>
     {!shared && <p className="reference-media-note">图片、视频、音频至少选择一种；视频、音频均为可选参考。</p>}
-    {picker && <Modal className="reference-media-modal" title={`选择参考${referenceLabel(picker.kind)}`} visible style={{ width: 640, maxWidth: "calc(100vw - 32px)" }} onCancel={() => setPicker(null)} unmountOnExit
-      footer={<div className="reference-media-footer"><span role="status">已选择 {countLabel(idsFor(picker.kind).length)} 个参考{referenceLabel(picker.kind)}</span><Button type="primary" onClick={() => setPicker(null)}>完成选择</Button></div>}>
-      {picker.kind === "audio" && <Tabs activeTab={picker.source} onChange={source => { setPicker({ ...picker, source: source as ReferenceSource }); setQuery(""); }}>
-        <Tabs.TabPane key="library" title="素材库" /><Tabs.TabPane key="assets" title="资产库" />
-      </Tabs>}
-      <Input value={query} onChange={setQuery} allowClear prefix={<Search size={15} />} aria-label={`搜索参考${referenceLabel(picker.kind)}`} placeholder={picker.source === "assets" ? "搜索资产名称或音频名称" : `搜索${referenceLabel(picker.kind)}素材名称`} />
-      {picker.source === "assets" && <p className="reference-media-note">支持人物、生物资产的音频参考，可按资产名称或音频名称查找。</p>}
-      <div className="reference-media-options">
-        {picker.source === "library" ? filteredMedia.length ? filteredMedia.map(item => option(item)) : <Empty description={search ? "没有匹配的素材" : `素材库中暂无${referenceLabel(picker.kind)}，可从本地上传`} />
-          : assetGroups.length ? assetGroups.map(({ asset, audios }) => <section className="reference-media-asset-group" key={asset.id} aria-label={asset.name}>
-            <div className="reference-media-asset-heading"><strong title={asset.name}>{asset.name}</strong><Tag size="small">{assetCategoryLabel(asset.category)}</Tag></div>
-            {audios.map(item => option(item, asset))}
-          </section>) : <Empty description={search ? "没有匹配的资产音频" : "暂无可用音频，请先在人物或生物资产中添加音频参考"} />}
-      </div>
-    </Modal>}
+    {picker && <MediaPickerDialog visible kind={picker.kind} title={`选择参考${referenceLabel(picker.kind)}`}
+      projectId={projectId} sources={sourcesFor(picker.kind)} initialSource={picker.source}
+      multiple selectedIds={idsFor(picker.kind)} maxSelected={shared ? undefined : limit} busy={locked}
+      onClose={() => setPicker(null)} onSelect={item => toggle(picker.kind, item.id)}
+      searchLabel={`搜索参考${referenceLabel(picker.kind)}`}
+      getChoiceLabel={(item, selected, group) =>
+        `${selected ? "取消选择" : "选择"}参考${referenceLabel(picker.kind)} ${group ? `${group.name} · ` : ""}${item.name}`}
+      onUpload={() => inputs.current[picker.kind]?.click()} />}
     <VideoPreviewModal media={preview} projectId={projectId} onClose={() => setPreview(null)} />
   </div>;
 }

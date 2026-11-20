@@ -1,12 +1,13 @@
-import { Button, Dropdown, Message } from "@arco-design/web-react";
-import { ChevronDown, GripVertical, ImagePlus, Pencil, Plus, Upload, Users } from "lucide-react";
+import { Message } from "@arco-design/web-react";
+import { Film, FolderOpen, GripVertical, ImagePlus, Pencil, Upload, Users } from "lucide-react";
 import { useRef, useState } from "react";
 import { imageUrl, post, type Media, type Snapshot } from "../../core";
 import { open, releaseFile } from "../../platform";
-import { AssetImagePicker } from "../AssetImagePicker";
 import { ClipFramePicker } from "../ClipFramePicker";
 import { ImagePreviewModal } from "../ImagePreviewModal";
-import { RoleImagePicker } from "../RoleImagePicker";
+import { MediaPickerDialog } from "../MediaPickerDialog";
+import { imagePickerSources } from "./image-picker-sources";
+import { ReferenceSourceMenu } from "./ReferenceSourceMenu";
 
 export function ClipReferenceImagePicker({ data, value, onChange, reload, label = "参考图片", maxImages, extraMedia = [], supportsPaste, disabled, onUploading, onAnnotate }: {
   data: Snapshot;
@@ -21,8 +22,7 @@ export function ClipReferenceImagePicker({ data, value, onChange, reload, label 
   onUploading?: (busy: boolean) => void;
   onAnnotate?: (media: Media) => void;
 }) {
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [picker, setPicker] = useState<"library" | "assets" | null>(null);
+  const [picker, setPicker] = useState<"library" | "assets" | "frames" | null>(null);
   const [preview, setPreview] = useState<Media | null>(null);
   const [imported, setImported] = useState<Media[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -73,24 +73,15 @@ export function ClipReferenceImagePicker({ data, value, onChange, reload, label 
     return target && grid.current?.contains(target) ? Number(target.dataset.referenceId) : undefined;
   };
 
-  return <section className="scene-multi-reference" aria-label={label} onKeyDown={event => {
-    if (event.key === "Escape" && sourceOpen && event.currentTarget.contains(event.target as Node)) {
-      event.preventDefault();
-      event.stopPropagation();
-      setSourceOpen(false);
-    }
-  }}>
+  return <section className="scene-multi-reference" aria-label={label}>
     <div className="scene-reference-heading">
       <div className="scene-reference-title"><ImagePlus size={15}/><h2>{label}</h2><span>{value.length}{maxImages !== undefined && ` / ${maxImages}`}</span></div>
-      <Dropdown trigger="click" popupVisible={sourceOpen && !locked} onVisibleChange={setSourceOpen} unmountOnExit={false}
-        droplist={<div className="scene-source-menu" onClick={() => setSourceOpen(false)}>
-          <Button type="text" icon={<ImagePlus size={15}/>} onClick={() => setPicker("library")}>从素材库选择</Button>
-          <Button type="text" icon={<Users size={15}/>} onClick={() => setPicker("assets")}>从资产中选择</Button>
-          <ClipFramePicker data={data} reload={reload} onSelect={add} disabled={disabled || full} onExtracting={setUploadState}/>
-          <Button type="text" icon={<Upload size={15}/>} disabled={full} onClick={() => void upload()}>上传图片</Button>
-        </div>}>
-        <Button size="mini" disabled={locked} loading={uploading} aria-label="添加参考图" icon={<Plus size={13}/>}>添加<ChevronDown size={12}/></Button>
-      </Dropdown>
+      <ReferenceSourceMenu label="添加参考图" disabled={locked} loading={uploading} items={[
+        { label: "从素材库选择", icon: <FolderOpen size={15}/>, onClick: () => setPicker("library") },
+        { label: "从资产库选择", icon: <Users size={15}/>, onClick: () => setPicker("assets") },
+        { label: "从片段选择", icon: <Film size={15}/>, disabled: full, onClick: () => setPicker("frames") },
+        { label: "上传图片", icon: <Upload size={15}/>, disabled: full, onClick: () => void upload() },
+      ]} />
     </div>
     {value.length ? <div ref={grid} className="scene-reference-grid" data-count={value.length}>
       {value.map((id, index) => {
@@ -134,10 +125,13 @@ export function ClipReferenceImagePicker({ data, value, onChange, reload, label 
       <ImagePlus size={22}/><span>添加{label}<small>从素材库、资产或片段选择，也可上传{supportsPaste ? "、粘贴" : ""}图片</small></span>
     </button>}
     {!!value.length && <p className="scene-reference-hint">拖动名称调整顺序 · 点击图片预览{supportsPaste && " · 支持粘贴图片"}</p>}
-    <AssetImagePicker visible={picker === "library"} label={label === "参考图片" ? "多张参考图" : label} data={data} value={null} multiple selectedIds={value}
-      onSelect={toggle} onToggle={toggle} onClose={() => setPicker(null)} busy={locked}/>
-    <RoleImagePicker title="从资产中选择参考图" visible={picker === "assets"} roles={data.assets} multiple showPrimary={false} selectedIds={value}
-      onClose={() => setPicker(null)} onSelect={item => toggle(item.id)} disabled={locked}/>
+    <MediaPickerDialog kind="image" title={`选择${label}`} visible={picker === "library" || picker === "assets"}
+      sources={imagePickerSources(data)} initialSource={picker === "assets" ? "assets" : "library"}
+      searchLabel="搜索参考图片" multiple selectedIds={value} maxSelected={maxImages} busy={locked}
+      onClose={() => setPicker(null)} onSelect={item => toggle(item.id)} onUpload={() => void upload()}
+      getChoiceLabel={(item, selected, group) => `${selected ? "取消选择" : "选择"}${group ? `资产图片 ${group.name} · ` : "素材 "}${item.name}`} />
+    <ClipFramePicker data={data} reload={reload} onSelect={add} disabled={disabled || full} onExtracting={setUploadState}
+      visible={picker === "frames"} onClose={() => setPicker(null)} />
     <ImagePreviewModal media={preview} images={selectedImages} onMediaChange={setPreview} title="参考图预览" onClose={() => setPreview(null)}/>
   </section>;
 }

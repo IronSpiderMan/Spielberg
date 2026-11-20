@@ -235,7 +235,7 @@ const assert = require('node:assert/strict');
     'Scene defaults place channel and generation parameters on one row');
   const imageChooser=page.waitForEvent('filechooser');
   await sceneEditor.getByRole('button',{name:'添加参考图',exact:true}).click();
-  await page.locator('.scene-source-menu:visible').getByRole('button',{name:'上传图片',exact:true}).click();
+  await page.locator('.reference-source-menu:visible').getByRole('button',{name:'上传图片',exact:true}).click();
   await (await imageChooser).setFiles({name:'场景参考.png',mimeType:'image/png',buffer:fs.readFileSync(path.resolve(__dirname,'../../public/spielberg-logo-s.png'))});
   await sceneEditor.getByRole('button',{name:'预览参考图 场景参考.png',exact:true}).waitFor();
   await sceneEditor.locator('input[aria-label="上传参考音频"]').setInputFiles({name:'雨声.wav',mimeType:'audio/wav',buffer:Buffer.from('fixture audio')});
