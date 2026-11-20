@@ -32,10 +32,12 @@ export function MarkdownEditor({ value, onChange, disabled = false, mentions = n
   };
   return <>
     <div className="screenplay-formatbar"><Space size={4} wrap>
-      <Button size="small" disabled={disabled} title={screenplay ? "插入场景标题" : "插入标题"} onClick={() => insert("\n## ", "\n", screenplay ? "第一场 · 内景 / 房间 / 夜" : "章节标题")}>标题</Button>
-      <Button size="small" disabled={disabled} title={screenplay ? "加粗角色名" : "加粗文字"} onClick={() => insert("**", "**", screenplay ? "角色名" : "文字")}>粗体</Button>
-      <Button size="small" disabled={disabled} title={screenplay ? "插入对白" : "插入引用"} onClick={() => insert("\n> ", "\n", screenplay ? "角色对白" : "引用内容")}>{screenplay ? "对白" : "引用"}</Button>
-      <Button size="small" disabled={disabled} onClick={() => insert("\n- ", "\n", screenplay ? "场景说明" : "列表内容")}>列表</Button>
+      {!screenplay && <>
+        <Button size="small" disabled={disabled} title="插入标题" onClick={() => insert("\n## ", "\n", "章节标题")}>标题</Button>
+        <Button size="small" disabled={disabled} title="加粗文字" onClick={() => insert("**", "**", "文字")}>粗体</Button>
+        <Button size="small" disabled={disabled} title="插入引用" onClick={() => insert("\n> ", "\n", "引用内容")}>引用</Button>
+        <Button size="small" disabled={disabled} onClick={() => insert("\n- ", "\n", "列表内容")}>列表</Button>
+      </>}
       {template && !value && <Button size="small" disabled={disabled} onClick={() => onChange(template)}>使用剧本模板</Button>}
     </Space>{onExport && <Button icon={<Download size={15} />} aria-label="导出 Markdown" onClick={onExport}>导出</Button>}</div>
     <div className="screenplay-panels"><div className="screenplay-source"><div className="screenplay-panel-label">编辑</div>
