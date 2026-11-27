@@ -15,6 +15,7 @@ html .app .content:has(> .asset-library) {
 
 .asset-library > .section-title,
 .asset-library > .asset-toolbar,
+.asset-library > .asset-batch-toolbar,
 .asset-library > .helper {
   flex-shrink: 0;
 }
@@ -51,6 +52,50 @@ html .app .content:has(> .asset-library) {
 
 .asset-library .asset-clear-filters { flex-shrink: 0; }
 
+.asset-library .asset-toolbar:has(+ .asset-batch-toolbar) { margin-bottom: 12px; }
+
+.asset-batch-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+}
+
+.asset-select-page {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.asset-batch-toolbar > [role="status"] { color: var(--ui-muted); }
+.asset-batch-toolbar .asset-batch-delete { margin-inline-start: auto; }
+
+.asset-batch-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ui-error);
+  overflow-wrap: anywhere;
+}
+
+.asset-select-page input,
+.asset-select-card input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-primary);
+  cursor: inherit;
+}
+
+.asset-select-page:has(input:disabled),
+.asset-select-card:has(input:disabled) { cursor: not-allowed; }
+
 .asset-total {
   margin-left: auto;
   white-space: nowrap;
@@ -70,11 +115,32 @@ html .app .content:has(> .asset-library) {
 }
 
 .asset-library .library-card {
+  position: relative;
   gap: 12px;
   padding: 12px;
   background: var(--ui-surface);
   border-radius: var(--ui-radius-panel);
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.asset-library .library-card[data-selected="true"] {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -1px;
+}
+
+.asset-select-card {
+  position: absolute;
+  inset: 20px auto auto 20px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-soft);
+  cursor: pointer;
 }
 
 .asset-library .library-thumbnail {

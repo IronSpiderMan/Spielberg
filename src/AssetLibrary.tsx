@@ -5,7 +5,7 @@ import { ImagePreviewModal } from "./components/ImagePreviewModal";
 import { AssetAssignmentModal } from "./components/AssetAssignmentModal";
 import { Button,Drawer,Dropdown,Empty,Input,Menu,Message,Modal,Pagination,Select,Space,Spin,Tag } from "@arco-design/web-react";
 import { canRevealFile,open,revealFile,revealFileLabel,save } from "./platform";
-import { Eye,HardDrive,MoreHorizontal,Plus,RotateCcw,WandSparkles } from "lucide-react";
+import { Eye,HardDrive,ListChecks,MoreHorizontal,Plus,RotateCcw,Trash2,WandSparkles } from "lucide-react";
 import { useEffect,useRef,useState } from "react";
 import AssetThumbnail from "./AssetThumbnail";
 import { Media,Snapshot,imageUrl,post } from "./core";
@@ -41,6 +41,9 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
   const [version,setVersion]=useState(0);
   const [tracking,setTracking]=useState<Asset|null>(null),[uses,setUses]=useState<AssetUsage[]>([]),[usageError,setUsageError]=useState(""),[usageLoading,setUsageLoading]=useState(false);
   const [scan,setScan]=useState<DiskScan|null>(null),[scanning,setScanning]=useState(false);
+  const [selecting,setSelecting]=useState(false);
+  const [selection,setSelection]=useState<Map<number,string>>(()=>new Map());
+  const [batchError,setBatchError]=useState("");
   const request=useRef(0);
   const paging=useRef(false);
   const libraryRef=useRef<HTMLElement>(null);
@@ -81,7 +84,32 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
     for(const source of typeof files==="string"?[files]:files)await post("/media/import",{project_id:pid,source_path:source});
     await refresh();
   }catch(e){Message.error(String(e));await refresh();}finally{setBusy(false);}};
-  const action=async(path:string,m:Media,propagateError=false)=>{setBusy(true);try{await post(path,{project_id:pid,id:m.id});await refresh();}catch(e){Message.error(String(e));if(propagateError)throw e;}finally{setBusy(false);}};
+  const clearSelection=()=>{setSelection(new Map());setBatchError("");};
+  const changeSelection=(media:Media[],checked:boolean)=>{
+    setBatchError("");
+    setSelection(current=>{
+      const next=new Map(current);
+      for(const item of media){
+        if(checked)next.set(item.id,item.name);
+        else next.delete(item.id);
+      }
+      return next;
+    });
+  };
+  const inTrash=filter==="trash";
+  const selectionLocked=busy||loading||query!==search||!!error;
+  const selectableItems=items.filter(m=>inTrash||!m.usage_count);
+  const selectedOnPage=selectableItems.filter(m=>selection.has(m.id)).length;
+  const allPageSelected=selectedOnPage>0&&selectedOnPage===selectableItems.length;
+  const action=async(path:string,m:Media,propagateError=false)=>{
+    setBusy(true);
+    try{
+      await post(path,{project_id:pid,id:m.id});
+      if(selection.has(m.id))changeSelection([m],false);
+      await refresh();
+    }catch(e){Message.error(String(e));if(propagateError)throw e;}
+    finally{setBusy(false);}
+  };
   const confirmDelete=(m:Asset)=>confirmAction({
     intent:"danger",
     title:filter==="trash"?"永久删除这个文件？":"移入回收站？",
@@ -89,11 +117,48 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
     okText:filter==="trash"?"永久删除":"移入回收站",
     onOk:()=>action(filter==="trash"?"/media/purge":"/media/delete",m,true),
   });
+  const confirmBatchDelete=()=>confirmAction({
+    intent:"danger",
+    title:inTrash?`永久删除 ${selection.size} 项素材？`:`将 ${selection.size} 项素材移入回收站？`,
+    content:inTrash?"选中的素材将从磁盘删除，无法撤销。":"删除后可从回收站恢复。使用中的素材无法删除。",
+    okText:inTrash?"永久删除":"移入回收站",
+    onOk:async()=>{
+      setBusy(true);
+      setBatchError("");
+      const completed=new Set<number>();
+      let firstError="";
+      if(inTrash){
+        // Purge checks for shared files before removing files from disk. Run each purge in order.
+        for(const [id,name] of selection){
+          try{await post("/media/purge",{project_id:pid,id});completed.add(id);}
+          catch(e){firstError||=`「${name}」${e instanceof Error?e.message:String(e)}`;}
+        }
+      }else{
+        const ids=[...selection.keys()];
+        // The collection endpoint applies each group of up to 100 IDs atomically.
+        for(let offset=0;offset<ids.length;offset+=100){
+          const group=ids.slice(offset,offset+100);
+          try{
+            await post("/media/batch-delete",{project_id:pid,ids:group});
+            for(const id of group)completed.add(id);
+          }catch(e){firstError||=e instanceof Error?e.message:String(e);}
+        }
+      }
+      if(completed.size)setSelection(current=>new Map([...current].filter(([id])=>!completed.has(id))));
+      const failed=selection.size-completed.size;
+      const verb=inTrash?"永久删除":"移入回收站";
+      if(failed)setBatchError(`已${verb} ${completed.size} 项，${failed} 项未${verb}。${firstError}`);
+      else Message.success(`已${verb} ${completed.size} 项素材`);
+      try{await refresh();}
+      catch(e){setVersion(v=>v+1);Message.warning(`刷新项目失败：${String(e)}`);}
+      finally{setBusy(false);}
+    },
+  });
   const exportAsset=async(m:Media)=>{try{const path=await save({defaultPath:m.name});if(path)await post("/media/export",{project_id:pid,media_id:m.id,destination_path:path});}catch(e){Message.error(String(e));}};
   const revealAsset=async(m:Media)=>{try{await revealFile(m.path);}catch(e){Message.error(`打开文件位置失败：${String(e)}`);}};
   const inspectDisk=async()=>{setScanning(true);try{setScan(await post<DiskScan>("/storage/scan",{project_id:pid}));}catch(e){Message.error(String(e));}finally{setScanning(false);}};
   const filtered=kind!=="all"||filter!=="all"||!!query.trim();
-  const clearFilters=()=>{setQuery("");setSearch("");setKind("all");setFilter("all");setPage(1);};
+  const clearFilters=()=>{clearSelection();setQuery("");setSearch("");setKind("all");setFilter("all");setPage(1);};
   const pageCount=Math.max(1,Math.ceil(total/24));
   const scrollContainer=()=>{
     const library=libraryRef.current;
@@ -115,23 +180,36 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
 
   return <section ref={libraryRef} className="asset-library" aria-label="素材库" aria-busy={loading}  >
     <div className="section-title page-actions"><div className="page-intro"><h1>素材库</h1><p>管理项目中的图片、视频与音频。</p></div><Space wrap>
+      <Button aria-pressed={selecting} type={selecting?"secondary":"default"} disabled={busy} icon={<ListChecks size={16}/>} onClick={()=>{clearSelection();setSelecting(!selecting);}}>{selecting?"退出多选":"多选"}</Button>
       <Button loading={scanning} icon={<HardDrive size={16}/>} onClick={inspectDisk}>磁盘清理</Button>
       <Button type="primary" loading={busy} icon={<Plus size={16}/>} onClick={importFiles}>导入素材</Button>
     </Space></div>
     <div className="asset-toolbar">
-      <Select aria-label="素材类型" value={kind} onChange={value=>{setKind(value);setPage(1);}} options={[{label:"全部类型",value:"all"},{label:"图片",value:"image"},{label:"视频",value:"video"},{label:"音频",value:"audio"}]}/>
-      <Select aria-label="使用状态" value={filter} onChange={value=>{setFilter(value);setPage(1);}} options={[{label:"全部素材",value:"all"},{label:"使用中",value:"used"},{label:"未使用",value:"unused"},{label:"回收站",value:"trash"}]}/>
-      <Input.Search aria-label="搜索素材名称" value={query} onChange={setQuery} placeholder="搜索素材名称" allowClear />
-      {filtered&&<Button className="asset-clear-filters" type="text" size="small" onClick={clearFilters}>清除筛选</Button>}
+      <Select aria-label="素材类型" value={kind} disabled={selecting&&busy} onChange={value=>{clearSelection();setKind(value);setPage(1);}} options={[{label:"全部类型",value:"all"},{label:"图片",value:"image"},{label:"视频",value:"video"},{label:"音频",value:"audio"}]}/>
+      <Select aria-label="使用状态" value={filter} disabled={selecting&&busy} onChange={value=>{clearSelection();setFilter(value);setPage(1);}} options={[{label:"全部素材",value:"all"},{label:"使用中",value:"used"},{label:"未使用",value:"unused"},{label:"回收站",value:"trash"}]}/>
+      <Input.Search aria-label="搜索素材名称" value={query} disabled={selecting&&busy} onChange={value=>{clearSelection();setQuery(value);}} placeholder="搜索素材名称" allowClear />
+      {filtered&&<Button className="asset-clear-filters" type="text" size="small" disabled={selecting&&busy} onClick={clearFilters}>清除筛选</Button>}
       <span className="helper asset-total" role="status">{loading?"正在加载素材…":<>共 <b>{total}</b> 项素材</>}</span>
     </div>
+    {selecting&&<div className="asset-batch-toolbar">
+      <label className="asset-select-page">
+        <input type="checkbox" checked={allPageSelected} ref={input=>{if(input)input.indeterminate=selectedOnPage>0&&!allPageSelected;}}
+          disabled={selectionLocked||!selectableItems.length} onChange={event=>changeSelection(event.target.checked?selectableItems:items,event.target.checked)}/>
+        全选本页
+      </label>
+      <span role="status">已选 {selection.size} 项</span>
+      <Button className="asset-batch-delete" status="danger" icon={<Trash2 size={16}/>} disabled={selectionLocked||!selection.size}
+        onClick={confirmBatchDelete}>{inTrash?"批量永久删除":"批量删除"}</Button>
+      {batchError&&<p className="asset-batch-error" role="alert">{batchError}</p>}
+    </div>}
     {filter==="trash"&&<p className="helper">回收站保留原文件；永久删除才会释放磁盘空间。</p>}
     {error?<div className="library-status" role="alert"><div><b>素材暂时未能加载</b><p>{error}</p></div><Button onClick={()=>setVersion(v=>v+1)}>重新加载</Button></div>:<Spin loading={loading} style={{display:"block"}}>
-      <div className="library-grid">{items.map((m,index)=><article className="library-card" key={m.id}
-
-        tabIndex={0} aria-label={m.name}
-
-        >
+      <div className="library-grid">{items.map(m=><article className="library-card" key={m.id}
+        tabIndex={0} aria-label={m.name} data-selected={selecting&&selection.has(m.id)}>
+        {selecting&&<label className="asset-select-card" title={!inTrash&&m.usage_count>0?"使用中的素材无法删除":undefined}>
+          <input type="checkbox" aria-label={`选择 ${m.name}`} checked={selection.has(m.id)}
+            disabled={selectionLocked||(!inTrash&&m.usage_count>0&&!selection.has(m.id))} onChange={event=>changeSelection([m],event.target.checked)}/>
+        </label>}
         <button type="button" className="library-thumbnail" onClick={()=>openPreview(m)} aria-label={`预览 ${m.name}`}><AssetThumbnail media={m} projectId={pid}/><span className="library-preview-hint"><Eye size={15}/>预览</span><Tag>{m.kind==="video"?"视频":m.kind==="image"?"图片":m.kind==="audio"?"音频":"文件"}</Tag></button>
         <div className="library-card-copy"><b title={m.name}>{m.name}</b>{(m.kind==="image"||m.kind==="video")&&<MediaDimensions media={m}/>}<small>{new Date(Number(m.created_at)*1000).toLocaleString()}</small></div>
         {filter!=="trash"&&m.kind!=="file"&&<button type="button" className="asset-usage-link" data-used={m.usage_count>0} onClick={()=>setTracking(m)}>{m.usage_count?`使用中 · ${m.usage_count} 处用途`:"未使用 · 查看用途"}</button>}
@@ -152,7 +230,7 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
     <div className="asset-library-footer">
 
       <span className="asset-page-announcement" role="status" aria-live="polite" aria-atomic="true">{!loading&&!error&&`第 ${page} 页，共 ${pageCount} 页，当前 ${items.length} 项素材`}</span>
-      {total>0&&!error&&<Pagination className="asset-pagination" current={page} pageSize={24} total={total} onChange={changePage} showTotal disabled={loading||query!==search}/>}
+      {total>0&&!error&&<Pagination className="asset-pagination" current={page} pageSize={24} total={total} onChange={changePage} showTotal disabled={loading||query!==search||(selecting&&busy)}/>}
     </div>
     <Drawer className="asset-usage-drawer" width={460} visible={!!tracking} title="素材用途" footer={null} onCancel={()=>setTracking(null)}>
       <h3>{tracking?.name}</h3><Spin loading={usageLoading} style={{display:"block"}}>
