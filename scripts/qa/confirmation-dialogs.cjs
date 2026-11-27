@@ -23,6 +23,10 @@ const path = require('node:path');
       const projects = [project, {id: 'qa-recent', name: '最近项目测试', path: '/fixture/recent', updated_at: '1'}];
       const image = {id: 1, name: '角色参考图.png', kind: 'image', path: '/spielberg-logo-s.png', created_at: '1', usage_count: 0};
       const data = {project, assets: [{id: 1, name: '林舟', description: '雨夜里的主角', enabled: true, category: 'person', design_media_id: 1, images: [image], audios: []}], episodes: [{id: 1, title: '第一集 · 雨夜重逢', description: '', scenes: [], clips: [], playback_units: []}], prompts: [], media: [image], settings: {}};
+      let edits = [
+        {id: 'first-edit', name: '待删除的剪辑'},
+        {id: 'second-edit', name: '保留的剪辑'},
+      ].map(edit => ({...edit, draft: {clips: [], format: 'mp4', ratio: '16:9'}, outputs: [], status: 'draft', updated_at: '1'}));
       window.__qaCalls = [];
       window.__qaData = data;
       window.__qaHoldDelete = false;
@@ -44,7 +48,12 @@ const path = require('node:path');
         if (action === '/app/settings/load') result = {projects_directory: '/fixture'};
         if (action === '/skills/list') result = {items: [], directory: '/fixture/skills'};
         if (action === '/scripts/load') result = null;
-        if (action === '/screenplays' || action === '/editor/projects') result = [];
+        if (action === '/screenplays') result = [];
+        if (action === '/editor/projects') result = edits;
+        if (action === '/editor/delete') {
+          if (window.__qaFailDelete) return new Response(JSON.stringify({error: '模拟剪辑删除失败'}), {status: 500, headers: {'Content-Type': 'application/json'}});
+          edits = edits.filter(edit => edit.id !== payload.id);
+        }
         if (action === '/media/thumbnail') result = {path: image.path};
         if (resource === '/projects/qa-confirmations/media') result = {items: [image], total: 1};
         if (resource === '/projects/qa-confirmations' && method === 'PATCH') {Object.assign(project, payload); result = structuredClone(project);}
@@ -138,6 +147,55 @@ const path = require('node:path');
       await page.locator('.nav .arco-menu-item').filter({hasText: name}).click();
     };
     const popup = page.locator('.studio-confirm-popover:visible');
+    const verifyEditProjectDeletion = async () => {
+      await nav('音视频剪辑');
+      const editDelete = page.getByRole('button', {name: '删除剪辑项目「待删除的剪辑」', exact: true});
+      const editCard = page.locator('.me-project-card').filter({hasText: '待删除的剪辑'});
+      const confirmDelete = popup.getByRole('button', {name: '删除剪辑项目', exact: true});
+      const editDeletes = () => page.evaluate(() => window.__qaCalls.filter(call => call.action === '/editor/delete').map(call => call.payload));
+      const verifyDeletePlacement = async () => {
+        const [button, card] = await Promise.all([editDelete.boundingBox(), editCard.boundingBox()]);
+        assert(button && card, 'The card and delete control should be visible');
+        const top = button.y - card.y;
+        const right = card.x + card.width - (button.x + button.width);
+        assert(top >= 0 && top <= 24 && right >= 0 && right <= 24, 'The delete control should sit in the upper-right of its card');
+      };
+      await verifyDeletePlacement();
+      await editDelete.click();
+      await popup.getByText('删除这个剪辑项目？', {exact: true}).waitFor();
+      assert.match(await popup.innerText(), /待删除的剪辑/);
+      assert.equal(await page.locator('.me-workbench').count(), 0);
+      await popup.getByRole('button', {name: '取消', exact: true}).click();
+      await popup.waitFor({state: 'hidden'});
+      assert.deepEqual(await editDeletes(), []);
+      const wasLight = await page.locator('html').getAttribute('data-theme') === 'light';
+      if (wasLight) await page.locator('.theme-toggle').click();
+      await page.setViewportSize({width: 390, height: 760});
+      assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+      await verifyDeletePlacement();
+      await editDelete.click();
+      await fit(popup, 'edit-project-deletion-dark-phone');
+      await page.screenshot({path: path.join(output, 'edit-project-deletion-dark-phone.png')});
+      await popup.getByRole('button', {name: '取消', exact: true}).click();
+      await popup.waitFor({state: 'hidden'});
+      await page.setViewportSize({width: 1440, height: 1000});
+      if (wasLight) await page.locator('.theme-toggle').click();
+      await editDelete.click();
+      await page.evaluate(() => {window.__qaFailDelete = true;});
+      await confirmDelete.click();
+      await page.getByText('模拟剪辑删除失败', {exact: false}).waitFor();
+      assert(await popup.isVisible());
+      assert.equal(await editDelete.count(), 1);
+      await page.evaluate(() => {window.__qaFailDelete = false;});
+      await confirmDelete.click();
+      await editDelete.waitFor({state: 'detached'});
+      await page.getByText('1 个剪辑项目', {exact: true}).waitFor();
+      const deleted = {project_id: 'qa-confirmations', id: 'first-edit'};
+      assert.deepEqual(await editDeletes(), [deleted, deleted]);
+      await page.getByRole('button', {name: /保留的剪辑/}).filter({hasText: '保留的剪辑'}).click();
+      await page.locator('.me-workbench').waitFor();
+      checks.push('edit project deletion uses the card confirmation, supports cancellation and retry, and preserves other edit projects');
+    };
     const docDelete = page.locator('.project-document-editor').getByRole('button', {name: '删除文档', exact: true});
     const docCount = () => page.getByRole('navigation', {name: '项目文档列表'}).getByRole('button').count();
     const updates = () => page.evaluate(() => window.__qaCalls.filter(call => call.resource === '/projects/qa-confirmations' && call.method === 'PATCH').length);
@@ -157,6 +215,11 @@ const path = require('node:path');
       assert(!overflowing, `${label}: popup must not overflow horizontally`);
       checks.push(label);
     };
+    if (process.argv.includes('--edit-project-deletion')) {
+      await verifyEditProjectDeletion();
+      report();
+      return;
+    }
     await nav('项目配置');
     await page.getByRole('navigation', {name: '项目文档列表'}).getByRole('button', {name: '故事总纲', exact: true}).click();
     await docDelete.click();
@@ -243,6 +306,8 @@ const path = require('node:path');
     await popup.waitFor({state: 'hidden'});
     await page.locator('.episode-card').waitFor({state: 'detached'});
     checks.push('async deletion stays pending, preserves data on failure, and succeeds on retry');
+
+    await verifyEditProjectDeletion();
 
     await nav('资产库');
     await page.locator('.role-card').getByRole('button', {name: '设定', exact: true}).click();

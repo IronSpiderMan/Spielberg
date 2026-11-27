@@ -1,5 +1,8 @@
 use super::*;
 use std::process::Command;
+
+const EDIT_PROJECT_MISSING: &str = "剪辑项目不存在或已删除";
+
 pub(super) fn binary(name: &str) -> String {
     let local = format!("/opt/homebrew/bin/{name}");
     if Path::new(&local).exists() { local } else { name.into() }
@@ -158,11 +161,15 @@ pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,Stri
             sources.insert(mid);
         }
         let tx=c.transaction().map_err(|e|e.to_string())?;
-        let belongs_elsewhere: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM edit_projects WHERE id=? AND episode_id IS NOT ?)",
-            params![id, episode_id], |row| row.get(0),
-        ).map_err(|e| e.to_string())?;
-        if belongs_elsewhere { return Err("剪辑草稿归属不匹配".into()); }
+        let saved_scope: Option<Option<i64>> = tx.query_row(
+            "SELECT episode_id FROM edit_projects WHERE id=?",
+            [&id], |row| row.get(0),
+        ).optional().map_err(|e| e.to_string())?;
+        match saved_scope {
+            Some(scope) if scope != episode_id => return Err("剪辑草稿归属不匹配".into()),
+            None if v["existing_only"].as_bool() == Some(true) => return Err(EDIT_PROJECT_MISSING.into()),
+            _ => {}
+        }
         if let Some(episode_id) = episode_id {
             let already_saved: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM edit_projects WHERE episode_id=? AND id!=?)",
@@ -186,10 +193,22 @@ pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,Stri
     }
     Ok(json!(result))
 }
+
+pub(super) fn delete_project(s: &AppState, v: &Value) -> Result<Value, String> {
+    let c = db(s, &project_id(v)?)?;
+    let id = strv(v, "id")?;
+    let deleted = c.execute("DELETE FROM edit_projects WHERE id=? AND episode_id IS NULL", [&id])
+        .map_err(|e| e.to_string())?;
+    if deleted == 0 {
+        return Err(EDIT_PROJECT_MISSING.into());
+    }
+    Ok(json!({"ok":true}))
+}
+
 pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,String> {
     let pid=project_id(v)?; let c=db(s,&pid)?;
     if !export {let item=media(&c,Some(intv(v,"media_id")?)).ok_or("素材不存在")?;return probe(item["path"].as_str().ok_or("素材路径无效")?);}
-    if let Some(id)=v["edit_id"].as_str(){c.query_row("SELECT id FROM edit_projects WHERE id=?",[id],|r|r.get::<_,String>(0)).optional().map_err(|e|e.to_string())?.ok_or("剪辑项目不存在")?;}
+    if let Some(id)=v["edit_id"].as_str(){c.query_row("SELECT id FROM edit_projects WHERE id=?",[id],|r|r.get::<_,String>(0)).optional().map_err(|e|e.to_string())?.ok_or(EDIT_PROJECT_MISSING)?;}
     let clips=v["clips"].as_array().ok_or("缺少主轨道片段")?;
     let empty=vec![];
     let audios=match v.get("audio_clips") {None=>&empty,Some(value)=>value.as_array().ok_or("音轨参数必须是数组")?};
@@ -202,9 +221,14 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
     if let Some(id)=v["edit_id"].as_str(){
         let existing:Option<i64>=c.query_row("SELECT media_id FROM edit_outputs WHERE edit_id=? AND request=? ORDER BY media_id DESC LIMIT 1",params![id,request],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
         if let Some(item)=existing.and_then(|mid|media(&c,Some(mid))).filter(|m|m["path"].as_str().is_some_and(|path|Path::new(path).is_file())) {
-            c.execute("UPDATE edit_projects SET status='exported' WHERE id=?",[id]).map_err(|e|e.to_string())?;return Ok(item);
+            if c.execute("UPDATE edit_projects SET status='exported' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
+                return Err(EDIT_PROJECT_MISSING.into());
+            }
+            return Ok(item);
         }
-        c.execute("UPDATE edit_projects SET status='rendering' WHERE id=?",[id]).map_err(|e|e.to_string())?;
+        if c.execute("UPDATE edit_projects SET status='rendering' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
+            return Err(EDIT_PROJECT_MISSING.into());
+        }
     }
     let root=PathBuf::from(strv(&project(s,&pid)?,"path")?);
     let work=root.join(format!(".editor-{}",Uuid::new_v4()));fs::create_dir_all(&work).map_err(|e|e.to_string())?;
@@ -284,8 +308,12 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
                 params![name,out.to_string_lossy(),if audio{"audio"}else{"video"},now()]).map_err(|e|e.to_string())?;
             let mid = tx.last_insert_rowid();
             if let Some(id) = v["edit_id"].as_str() {
+                let updated = tx.execute("UPDATE edit_projects SET status='exported',updated_at=? WHERE id=?", params![now(), id])
+                    .map_err(|e| e.to_string())?;
+                if updated == 0 {
+                    return Err(EDIT_PROJECT_MISSING.into());
+                }
                 tx.execute("INSERT INTO edit_outputs(edit_id,media_id,created_at,request) VALUES(?,?,?,?)",params![id,mid,now(),request]).map_err(|e|e.to_string())?;
-                tx.execute("UPDATE edit_projects SET status='exported',updated_at=? WHERE id=?",params![now(),id]).map_err(|e|e.to_string())?;
             }
             let item = media(&tx, Some(mid)).ok_or("导出素材不可用")?;
             tx.commit().map_err(|e|e.to_string())?;
@@ -300,6 +328,53 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
 }
 #[cfg(test)] mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_standalone_cut_preserves_media_and_rejects_stale_saves() {
+        let root = std::env::temp_dir().join(format!("edit-delete-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let state = AppState { root: root.clone(), guard: std::sync::Arc::new(Mutex::new(())) };
+        let result = (|| -> Result<(), String> {
+            let project = create_project(&state, &json!({"name":"Cuts"}))?;
+            let pid = project["id"].as_str().unwrap();
+            let c = db(&state, pid)?;
+            for (id, name) in [(1, "source.mp4"), (2, "export.mp4")] {
+                let path = root.join(name);
+                fs::write(&path, name).unwrap();
+                c.execute("INSERT INTO media(id,name,path,kind,created_at) VALUES(?,?,?,'video','1')",
+                    params![id, name, path.to_str().unwrap()]).map_err(|e| e.to_string())?;
+            }
+            let episode = insert_episode(&state, &json!({"project_id":pid,"title":"第一集"}))?["id"].clone();
+            let id = Uuid::new_v4().to_string();
+            let episode_cut_id = Uuid::new_v4().to_string();
+            let mut request = json!({"project_id":pid,"id":id,"name":"独立剪辑",
+                "draft":{"clips":[{"media_id":1,"duration":3,"start":0.5,"end":2,"speed":1,"volume":1}]}});
+            let action = |path, value| rest::action(&state, path, value).map_err(|e| e.1);
+            action("/editor/save", request.clone())?;
+            action("/editor/save", json!({"project_id":pid,"id":episode_cut_id,"episode_id":episode,
+                "name":"剧集剪辑","draft":{"clips":[]}}))?;
+            c.execute("INSERT INTO edit_outputs(edit_id,media_id,created_at) VALUES(?,2,'1')", [&id])
+                .map_err(|e| e.to_string())?;
+            assert!(action("/editor/delete", json!({"project_id":pid,"id":episode_cut_id})).is_err());
+            assert_eq!(action("/editor/delete", json!({"project_id":pid,"id":id}))?, json!({"ok":true}));
+            request["existing_only"] = json!(true);
+            assert_eq!(action("/editor/save", request).unwrap_err(), EDIT_PROJECT_MISSING);
+            assert_eq!(action("/editor/projects", json!({"project_id":pid}))?, json!([]));
+            assert_eq!(action("/editor/projects", json!({"project_id":pid,"episode_id":episode}))?[0]["id"], episode_cut_id);
+            for table in ["edit_sources", "edit_outputs"] {
+                assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE edit_id=?"), [&id], |row| row.get::<_, i64>(0))
+                    .map_err(|e| e.to_string())?, 0);
+            }
+            for id in [1, 2] {
+                let item = media(&c, Some(id)).unwrap();
+                assert!(Path::new(item["path"].as_str().unwrap()).is_file());
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result.unwrap();
+    }
+
     #[test]
     fn episode_cuts_and_final_video_are_scoped_and_persisted() {
         let root = std::env::temp_dir().join(format!("episode-cut-test-{}", Uuid::new_v4()));

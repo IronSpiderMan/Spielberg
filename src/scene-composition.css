@@ -48,12 +48,6 @@
   list-style: none;
 }
 .scene-workspace-grid:empty { display: none; }
-.card-delete-button.arco-btn {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
-}
 @media (hover: hover) {
   :is(.episode-card, .scene-workspace-card, .episode-scene-item):not(:hover) .card-delete-button:not(:focus-visible) {
     opacity: 0;

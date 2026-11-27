@@ -1469,6 +1469,7 @@ fn dispatch(state:&AppState,method:String,path:String,payload:Option<Value>)->Re
 ("POST","/app/settings/save")=>app_settings::save(state,&v),
 ("POST","/projects/backup")=>project_backup::command(state,&v,false),
 ("POST","/projects/restore")=>project_backup::command(state,&v,true),
+("POST","/editor/delete")=>editor::delete_project(state,&v),
 ("POST","/media/list")=>catalog::list(&db(state,&project_id(&v)?)?,&v),
 ("POST","/media/usage")=>Ok(json!({"items":catalog::usages(&db(state,&project_id(&v)?)?,intv(&v,"id")?)?})),
 ("POST","/media/restore")=>{let c=db(state,&project_id(&v)?)?;let id=intv(&v,"id")?;let path:String=c.query_row("SELECT path FROM media WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL",[id],|r|r.get(0)).map_err(|_|"素材不在回收站")?;if !Path::new(&path).is_file(){return Err("素材文件缺失，无法恢复".into())}c.execute("UPDATE media SET deleted_at=NULL WHERE id=?",[id]).map_err(|e|e.to_string())?;Ok(json!({"ok":true}))},

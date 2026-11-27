@@ -150,6 +150,12 @@
 .arco-tabs-header-title-active { color: var(--ui-primary); }
 .arco-tabs-header-ink { background: var(--ui-primary); height: 2px; }
 .arco-card, .scene-form-card, .scene-image-field, .scene-video-panel, .creation-panel { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel) !important; box-shadow: none; }
+.card-delete-button.arco-btn {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+}
 .arco-card-body { padding: 20px; }
 .arco-card-hoverable:hover { box-shadow: none; border-color: color-mix(in srgb, var(--ui-primary) 30%, var(--ui-border)); }
 .arco-card-header { border-color: var(--ui-border); }

@@ -251,10 +251,11 @@
 .me-list-heading h3 { margin: 0; color: var(--ui-text); font-size: 15px; }
 .me-list-heading > span, .me-project-loading { color: var(--ui-muted); font-size: 12px; }
 .me-projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
-.me-project-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: hidden; border: 1px solid var(--me-line); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); text-align: left; cursor: pointer; }
-.me-project-card:hover { border-color: var(--ui-primary); }
+.me-project-item { position: relative; min-width: 0; }
+.me-project-card { display: flex; flex-direction: column; width: 100%; height: 100%; gap: 12px; padding: 16px; overflow: hidden; border: 1px solid var(--me-line); border-radius: 12px; background: var(--ui-surface); color: var(--ui-text); text-align: left; cursor: pointer; }
+.me-project-card:disabled { cursor: default; }
 .me-project-card > strong { max-width: 100%; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.me-project-card span { color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
+.me-project-meta, .me-project-cover > span, .me-project-footer > span { color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
 .me-project-cover { position: relative; display: flex; align-items: center; justify-content: center; height: 116px; border-radius: 8px; background: var(--ui-accent-soft); color: var(--ui-primary); }
 .me-project-cover > span { position: absolute; top: 10px; right: 10px; padding: 3px 8px; border-radius: 5px; background: var(--ui-surface); font-size: 11px; }
 .me-project-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--me-line); color: var(--ui-muted); font-size: 11px; }

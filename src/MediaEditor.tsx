@@ -7,6 +7,7 @@ import { uploadMedia } from "./api";
 import { localId } from "./id";
 import { download } from "./transport";
 import AssetThumbnail from "./AssetThumbnail";
+import { ConfirmPopover } from "./components/ConfirmAction";
 import { StudioSlider } from "./components/StudioSlider";
 import { AudioPreviewModal } from "./components/AudioPreviewModal";
 import { VideoPreviewModal } from "./components/VideoPreviewModal";
@@ -70,6 +71,8 @@ export function EpisodeCutEditor({data, episode, reload, active, toolbar, onStat
 export default function MediaEditor({data,reload}:{data:Snapshot;reload:()=>Promise<void>}) {
   const [projects,setProjects]=useState<EditProject[]>([]),[current,setCurrent]=useState<EditProject|null>(null),[loading,setLoading]=useState(true);
   const [title,setTitle]=useState("");
+  const [deleting, setDeleting] = useState(false);
+  const busy = loading || deleting;
   const refresh=useCallback(async()=>{const items=await post<EditProject[]>("/editor/projects",{project_id:data.project.id});setProjects(items);return items;},[data.project.id]);
   useEffect(()=>{let alive=true;refresh().catch(e=>Message.error(String(e))).finally(()=>{if(alive)setLoading(false);});return()=>{alive=false;};},[refresh]);
   const create=async()=>{setLoading(true);try{
@@ -80,12 +83,47 @@ export default function MediaEditor({data,reload}:{data:Snapshot;reload:()=>Prom
     await post("/editor/save",{project_id:data.project.id,...item});
     if(!projects.length)localStorage.removeItem(legacyKey);await refresh();setCurrent(item);setTitle("");
   }catch(e){Message.error(String(e));}finally{setLoading(false);}};
+  const deleteProject = async (id: string) => {
+    setDeleting(true);
+    try {
+      await post("/editor/delete", {project_id: data.project.id, id});
+      setProjects(items => items.filter(item => item.id !== id));
+      Message.success("剪辑项目已删除");
+    } catch (error) {
+      Message.error(String(error));
+      throw error;
+    } finally {
+      setDeleting(false);
+    }
+  };
   if(current)return <EditWorkspace key={current.id} data={data} reload={reload} project={current} back={async()=>{await refresh();setCurrent(null);}}/>;
   return <div className="media-editor me-project-page"><header className="me-header"><div><h2><Scissors size={23}/> 音视频剪辑</h2><p>从项目素材到完整作品，在时间线上编排每一个镜头。</p></div><span className="me-project-count">{projects.length} 个剪辑项目</span></header>
-    <form className="me-create-panel" onSubmit={e=>{e.preventDefault();if(!loading)void create();}}><div><strong>新建剪辑项目</strong><p>独立保存时间线与导出作品，直接复用当前项目素材。</p></div><div className="me-create-controls"><Input aria-label="新剪辑项目名称" placeholder="为这次剪辑起个名字（选填）" value={title} onChange={setTitle}/><Button htmlType="submit" type="primary" loading={loading} icon={<Plus size={16}/>}>创建剪辑项目</Button></div></form>
+    <form className="me-create-panel" onSubmit={e=>{e.preventDefault();if(!busy)void create();}}><div><strong>新建剪辑项目</strong><p>独立保存时间线与导出作品，直接复用当前项目素材。</p></div><div className="me-create-controls"><Input aria-label="新剪辑项目名称" placeholder="为这次剪辑起个名字（选填）" value={title} onChange={setTitle}/><Button htmlType="submit" type="primary" loading={loading} disabled={deleting} icon={<Plus size={16}/>}>创建剪辑项目</Button></div></form>
     {loading&&!projects.length&&<div className="me-project-loading" role="status">正在加载剪辑项目…</div>}
     {!loading&&!projects.length&&<section className="me-project-empty"><div className="me-empty-icon"><Scissors size={32}/></div><h3>让素材成为作品</h3><p>创建第一个剪辑项目，开始编排视频与音频。</p><div className="me-start-steps"><div><Film size={20}/><strong>01 · 添加素材</strong><span>选取剧集中的视频和音频</span></div><div><Scissors size={20}/><strong>02 · 编排时间线</strong><span>裁剪、分割并调整片段</span></div><div><Download size={20}/><strong>03 · 导出作品</strong><span>生成 MP4 视频或 MP3 音频</span></div></div><small>已有浏览器草稿会在首次创建时自动迁移。</small></section>}
-    {!!projects.length&&<><div className="me-list-heading"><h3>我的剪辑</h3><span>选择项目，继续创作</span></div><div className="me-projects">{projects.map(p=><button className="me-project-card" key={p.id} onClick={()=>setCurrent(p)}><div className="me-project-cover"><Film size={30}/><span>{p.status==="exported"?"已导出":p.status==="rendering"?"导出中":p.status==="failed"?"导出失败":"剪辑草稿"}</span></div><strong>{p.name}</strong><span>{p.draft.clips.length} 个片段 · {new Set(p.draft.clips.map(c=>c.media_id)).size} 个来源素材 · {p.outputs.length} 个产出</span><div className="me-project-footer"><span>{Number(p.updated_at)>0?`更新于 ${new Date(Number(p.updated_at)*1000).toLocaleString()}`:"尚未编辑"}</span><ArrowRight size={16}/></div></button>)}</div></>}
+    {!!projects.length && <>
+      <div className="me-list-heading"><h3>我的剪辑</h3><span>选择项目，继续创作</span></div>
+      <div className="me-projects">{projects.map(p => <div className="me-project-item" key={p.id}>
+        <button type="button" className="me-project-card" disabled={busy} onClick={() => setCurrent(p)}>
+          <span className="me-project-cover">
+            <Film size={30}/>
+            <span>{p.status === "exported" ? "已导出" : p.status === "rendering" ? "导出中" : p.status === "failed" ? "导出失败" : "剪辑草稿"}</span>
+          </span>
+          <strong>{p.name}</strong>
+          <span className="me-project-meta">{p.draft.clips.length} 个片段 · {new Set(p.draft.clips.map(c => c.media_id)).size} 个来源素材 · {p.outputs.length} 个产出</span>
+          <span className="me-project-footer">
+            <span>{Number(p.updated_at) > 0 ? `更新于 ${new Date(Number(p.updated_at) * 1000).toLocaleString()}` : "尚未编辑"}</span>
+            <ArrowRight size={16}/>
+          </span>
+        </button>
+        <ConfirmPopover title="删除这个剪辑项目？"
+          content={`将删除「${p.name}」及其时间线，素材库中的原始素材和已导出的文件会保留。删除后无法撤销。`}
+          okText="删除剪辑项目" onOk={() => deleteProject(p.id)}>
+          <Button size="small" status="danger" className="card-delete-button" icon={<Trash2 size={15}/>}
+            aria-label={`删除剪辑项目「${p.name}」`} title="删除剪辑项目" disabled={busy}/>
+        </ConfirmPopover>
+      </div>)}</div>
+    </>}
   </div>;
 }
 
@@ -197,7 +235,7 @@ function EditWorkspace({data,reload,project,back,episodeScope,active:visible=tru
     setPendingSaves(n=>n+1);
     const request=saveQueue.current.catch(()=>{}).then(async()=>{
       if(lastSaved.current===content){setSavedContent(content);setStorageError(false);return;}
-      await post("/editor/save",{project_id:data.project.id,id:project.id,episode_id:scopeId,name:value.name.trim(),draft:{clips:value.clips,format:value.format,ratio:value.ratio,episodeId:value.episodeId}});
+      await post("/editor/save",{project_id:data.project.id,id:project.id,episode_id:scopeId,existing_only:!scopeId,name:value.name.trim(),draft:{clips:value.clips,format:value.format,ratio:value.ratio,episodeId:value.episodeId}});
       lastSaved.current=content;setSavedContent(content);setStorageError(false);
     });
     saveQueue.current=request;
