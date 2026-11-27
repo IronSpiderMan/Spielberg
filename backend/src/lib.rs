@@ -55,11 +55,26 @@ fn project(s: &AppState, id: &str) -> Result<Value, String> {
     project_deletion::require_available(&project)?;
     Ok(project)
 }
-fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,20) }
+const PROJECT_SCHEMA_VERSION:i64=21;
+fn migrate(c:&Connection)->Result<(),String>{ migrate_to(c,PROJECT_SCHEMA_VERSION) }
 fn migrate_to(c:&Connection,target:i64)->Result<(),String>{
  c.execute_batch("PRAGMA foreign_keys=ON;").map_err(|e|e.to_string())?;
  let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
  if version>=target{return Ok(())}
+ if version==20{
+   c.execute_batch("BEGIN IMMEDIATE").map_err(|e|e.to_string())?;
+   let result=(||{
+     let version:i64=c.query_row("PRAGMA user_version",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+     if version==20 {
+       c.execute_batch("DROP VIEW IF EXISTS asset_usage;").map_err(|e|e.to_string())?;
+       catalog::install(c)?;
+       c.execute_batch("UPDATE revisions SET version=version+1 WHERE section='media'; PRAGMA user_version=21;").map_err(|e|e.to_string())?;
+     }
+     c.execute_batch("COMMIT").map_err(|e|e.to_string())
+   })();
+   if result.is_err(){let _=c.execute_batch("ROLLBACK");}
+   return result;
+ }
  if version==19{
    c.execute_batch("BEGIN IMMEDIATE").map_err(|e|e.to_string())?;
    let result=(||{
@@ -74,7 +89,7 @@ fn migrate_to(c:&Connection,target:i64)->Result<(),String>{
      c.execute_batch("COMMIT").map_err(|e|e.to_string())
    })();
    if result.is_err(){let _=c.execute_batch("ROLLBACK");}
-   return result;
+   result?;return migrate_to(c,target);
  }
  if version==18{migrate_asset_media_table(c)?;return migrate_to(c,target)}
  if version==17{migrate_role_media_names(c)?;return migrate_to(c,target)}
@@ -1472,8 +1487,8 @@ fn dispatch(state:&AppState,method:String,path:String,payload:Option<Value>)->Re
 ("POST","/editor/delete")=>editor::delete_project(state,&v),
 ("POST","/media/list")=>catalog::list(&db(state,&project_id(&v)?)?,&v),
 ("POST","/media/usage")=>Ok(json!({"items":catalog::usages(&db(state,&project_id(&v)?)?,intv(&v,"id")?)?})),
-("POST","/media/restore")=>{let c=db(state,&project_id(&v)?)?;let id=intv(&v,"id")?;let path:String=c.query_row("SELECT path FROM media WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL",[id],|r|r.get(0)).map_err(|_|"素材不在回收站")?;if !Path::new(&path).is_file(){return Err("素材文件缺失，无法恢复".into())}c.execute("UPDATE media SET deleted_at=NULL WHERE id=?",[id]).map_err(|e|e.to_string())?;Ok(json!({"ok":true}))},
-("POST","/media/purge")=>{let pid=project_id(&v)?;catalog::purge(&db(state,&pid)?,Path::new(&strv(&project(state,&pid)?,"path")?),intv(&v,"id")?)?;Ok(json!({"ok":true}))},
+("POST","/media/restore")=>{catalog::restore(&mut db(state,&project_id(&v)?)?,intv(&v,"id")?)?;Ok(json!({"ok":true}))},
+("POST","/media/purge")=>{let pid=project_id(&v)?;catalog::purge(&mut db(state,&pid)?,Path::new(&strv(&project(state,&pid)?,"path")?),intv(&v,"id")?)?;Ok(json!({"ok":true}))},
 ("POST","/storage/scan")=>{let pid=project_id(&v)?;catalog::disk_scan(&db(state,&pid)?,Path::new(&strv(&project(state,&pid)?,"path")?))},
 ("POST","/storage/cleanup")=>{let pid=project_id(&v)?;catalog::cleanup(&db(state,&pid)?,Path::new(&strv(&project(state,&pid)?,"path")?),&v)},
 ("GET","/tasks")|("POST","/tasks")=>list_jobs(state,&v),("POST","/scripts/load")=>script_command(state,&v,"load"),("POST","/scripts/save")=>script_command(state,&v,"save"),("POST","/scripts/publish")=>script_command(state,&v,"publish"),("POST","/media/rename")=>manage_media(state,&v,false),("POST","/media/delete")=>manage_media(state,&v,true),("POST","/clips/delete")=>{db(state,&project_id(&v)?)?.execute("DELETE FROM clips WHERE id=?",[intv(&v,"id")?]).map_err(|e|e.to_string())?;Ok(json!({"ok":true}))},("POST","/clips/delete-video")=>delete_clip_video(state,&v),("GET","/projects")=>Ok(Value::Array(registry(&state)?)),("POST","/project")=>snapshot(&state,v.get("id").and_then(Value::as_str).ok_or("缺少项目 ID")?),("POST","/projects")=>create_project(&state,&v),("POST","/projects/open")=>open_project(&state,&v),("POST","/media/import")=>import_media(&state,&v),("POST","/media/pose-reference")=>import_pose_reference(&state,&v),("POST","/media/export")=>export_media(&state,&v),("POST","/generations/image")=>generate_image(&state,&v),("POST","/generations/video")=>generate_video(&state,&v),("POST","/assets")=>insert_role(&state,&v),("POST","/assets/update")=>update_role(&state,&v),("POST","/assets/delete")=>delete_role(&state,&v),("POST","/assets/audio/save")=>manage_role_audio(state,&v,false),("POST","/assets/audio/delete")=>manage_role_audio(state,&v,true),("POST","/assets/media/add")=>add_asset_media(&state,&v),("POST","/assets/media/rename")=>rename_asset_media(state,&v),("POST","/assets/media/delete")=>delete_asset_media(&state,&v),("POST","/episodes")=>insert_episode(&state,&v),("POST","/episodes/update")=>update_episode(&state,&v),("POST","/episodes/reorder")=>reorder_episodes(&state,&v),("POST","/episodes/delete")=>delete_episode(&state,&v),("POST","/clips")=>insert_clip(&state,&v),("POST","/clips/duplicate")=>duplicate_clip(&state,&v),("POST","/clips/update")=>update_clip(&state,&v),("POST","/scenes")=>scenes::create(state,&v),("POST","/scenes/duplicate")=>scenes::duplicate(state,&v),("POST","/scenes/update")=>scenes::update(state,&v),("POST","/scenes/delete")=>scenes::delete(state,&v),("POST","/scenes/ungroup")=>scenes::ungroup(state,&v),("POST","/scenes/merge")=>scenes::merge(state,&v),("POST","/scenes/reorder")=>scenes::reorder(state,&v),("POST","/scenes/select-video")=>scenes::select_video(state,&v),("POST","/scenes/delete-video")=>scenes::delete_video(state,&v),("POST","/clips/reorder")=>reorder_clips(&state,&v),("POST","/clips/select-video")=>select_clip_video(&state,&v),("POST","/episodes/merge")=>merge_episode(&state,&v),("POST","/prompts")=>insert_prompt(&state,&v),("POST","/prompts/update")=>update_prompt(&state,&v),("POST","/settings")=>save_settings(&state,&v),_=>Err(format!("未实现的本地命令：{method} {path}"))} }

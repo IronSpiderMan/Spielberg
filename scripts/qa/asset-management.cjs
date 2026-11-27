@@ -32,11 +32,17 @@ const fs=require('node:fs');
      const filtered=media.filter(m=>(payload.usage==='trash'?!!m.deleted_at:!m.deleted_at)&&(payload.usage!=='used'||m.usage_count>0)&&(payload.usage!=='unused'||m.usage_count===0)&&(payload.kind==='all'||m.kind===payload.kind)&&m.name.toLowerCase().includes(payload.query.toLowerCase())).sort((a,b)=>b.id-a.id);
      return {items:structuredClone(filtered.slice((payload.page-1)*payload.limit,payload.page*payload.limit)),total:filtered.length};
     }
-    if(path==='/media/usage')return {items:payload.id===55?[{kind:'asset',target_id:1,title:'小王子',purpose:'角色主图'},{kind:'clip',target_id:1,title:'沙漠相遇',episode_id:1,episode_title:'第一集',purpose:'片段首帧'}]:[]};
+    const uses=id=>id===55?[{kind:'asset',target_id:1,title:'小王子',purpose:'角色主图'},{kind:'clip',target_id:1,title:'沙漠相遇',episode_id:1,episode_title:'第一集',purpose:'片段首帧'}]:[];
+    if(path==='/media/usage')return {items:uses(payload.id)};
+    if(path==='/media/delete-impact')return {items:payload.ids.map(id=>({id,uses:uses(id)}))};
+    if(path==='/media/batch-delete')return {items:payload.ids.map(id=>{
+     const item=media.find(entry=>entry.id===id);
+     if(payload.permanent)media.splice(media.indexOf(item),1);
+     else item.deleted_at='1';
+     changed();return {id,status:'deleted'};
+    })};
     const m=media.find(item=>item.id===payload?.id);
-    if(path==='/media/delete'){m.deleted_at='1';changed();}
     if(path==='/media/restore'){m.deleted_at=null;changed();}
-    if(path==='/media/purge'){media.splice(media.indexOf(m),1);changed();}
     if(path==='/media/rename'){m.name=payload.name;changed();}
     if(path==='/storage/scan')return {files:[{path:'/fixture/assets/orphan.png',size:500}],cache_bytes:102400};
     if(path==='/projects/restore')return {...project,id:'restored',name:'恢复项目'};
@@ -54,8 +60,8 @@ const fs=require('node:fs');
   const select=async(label,text)=>{await page.getByLabel(label,{exact:true}).click();await page.locator('.arco-select-option:visible').filter({hasText:text}).click();};
   await select('使用状态','使用中');await page.getByText('使用中 · 2 处用途',{exact:true}).click();
   const drawer=page.locator('.arco-drawer:visible');await drawer.getByText('第一集 / 沙漠相遇',{exact:true}).waitFor();
-  await drawer.getByRole('button',{name:'前往角色'}).click();await page.locator('.arco-drawer:visible').getByRole('button',{name:'保存资产'}).waitFor();
-  await page.locator('.arco-drawer-close-icon').click();await nav();
+  await drawer.getByRole('button',{name:'前往资产'}).click();await page.locator('.role-detail-page').getByRole('heading',{name:'小王子',exact:true}).waitFor();
+  await nav();
   await page.getByText('使用中 · 2 处用途',{exact:true}).click();await page.getByRole('button',{name:'前往片段'}).click();await page.locator('.scene-form-card').waitFor();
   assert.equal(await page.locator('.scene-form-card input').inputValue(),'沙漠相遇');
   await nav();await select('使用状态','未使用');
@@ -73,7 +79,7 @@ const fs=require('node:fs');
   assert.equal(await page.evaluate(()=>window.__calls.find(c=>c.path==='/projects/backup').payload.include_api_keys),false);
   await select('使用状态','全部素材');
   await page.evaluate(()=>window.__fail=true);await page.getByPlaceholder('搜索素材名称').fill('素材-');await page.getByText('Error: 测试加载失败',{exact:true}).waitFor();
-  await page.evaluate(()=>window.__fail=false);await page.getByRole('button',{name:'重试',exact:true}).click();await page.locator('.library-card').first().waitFor();
+  await page.evaluate(()=>window.__fail=false);await page.getByRole('button',{name:'重新加载',exact:true}).click();await page.locator('.library-card').first().waitFor();
   await page.getByPlaceholder('搜索素材名称').fill('素材-01');await page.getByRole('button',{name:'预览 素材-01.png',exact:true}).waitFor();assert.equal(await page.locator('.library-card').count(),1);
   // Hidden windows stop polling; restoring visibility triggers a lightweight check.
   await page.evaluate(()=>{window.__hidden=true;document.dispatchEvent(new Event('visibilitychange'));});

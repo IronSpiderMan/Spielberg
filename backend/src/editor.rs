@@ -150,17 +150,17 @@ pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,Stri
         let mut draft=v["draft"].clone();
         let clips=draft["clips"].as_array_mut().ok_or("缺少剪辑草稿")?;
         if clips.len()>100{return Err("最多支持 100 个片段".into());}
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
         let mut sources=std::collections::HashSet::new();
         for clip in clips {
             let mid=intv(clip,"media_id")?;
-            let m=media(&c,Some(mid)).ok_or("剪辑素材不存在")?;
+            let m=media(&tx,Some(mid)).ok_or("剪辑素材不存在")?;
             if m["kind"]!="video" && m["kind"]!="audio" {return Err("只能引用音视频素材".into());}
             bounds(clip,clip["duration"].as_f64().filter(|n|n.is_finite()&&*n>0.0).ok_or("时长无效")?)?;
             if clip["track"]=="audio" && !clip["at"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.0){return Err("音轨位置无效".into());}
             if let Some(object)=clip.as_object_mut(){object.remove("path");object.remove("name");}
             sources.insert(mid);
         }
-        let tx=c.transaction().map_err(|e|e.to_string())?;
         let saved_scope: Option<Option<i64>> = tx.query_row(
             "SELECT episode_id FROM edit_projects WHERE id=?",
             [&id], |row| row.get(0),
@@ -194,6 +194,40 @@ pub(super) fn projects(s: &AppState, v: &Value, save: bool) -> Result<Value,Stri
     Ok(json!(result))
 }
 
+pub(crate) fn detach_media(c: &Connection, media_id: i64) -> Result<(), String> {
+    let mut query = c.prepare("SELECT p.id,p.draft FROM edit_projects p
+        JOIN edit_sources s ON s.edit_id=p.id WHERE s.media_id=?")
+        .map_err(|e| e.to_string())?;
+    let projects = query.query_map([media_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let stamp = now();
+    for (id, raw) in projects {
+        let mut draft: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        if let Some(clips) = draft.get_mut("clips").and_then(Value::as_array_mut) {
+            let len = clips.len();
+            clips.retain(|clip| clip["media_id"].as_i64() != Some(media_id));
+            if len != clips.len() {
+                c.execute("UPDATE edit_projects SET draft=?,status='draft',updated_at=? WHERE id=?",
+                    params![draft.to_string(), stamp, id]).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    c.execute("DELETE FROM edit_sources WHERE media_id=?", [media_id]).map_err(|e| e.to_string())?;
+    c.execute("UPDATE edit_projects SET status='draft',updated_at=? WHERE status='exported' AND ?=(
+        SELECT media_id FROM edit_outputs WHERE edit_id=edit_projects.id
+        ORDER BY CAST(created_at AS INTEGER) DESC,media_id DESC LIMIT 1)", params![stamp, media_id]).map_err(|e| e.to_string())?;
+    c.execute("DELETE FROM edit_outputs WHERE media_id=?", [media_id]).map_err(|e| e.to_string())?;
+    // Existing exported files stay available, but a request with a removed source cannot be reused.
+    c.execute("UPDATE edit_outputs SET request=NULL WHERE EXISTS (
+        SELECT 1 FROM json_each(CASE WHEN json_valid(request) THEN request ELSE '{}' END, '$.clips') clip
+        WHERE CASE WHEN clip.type='object' THEN json_extract(clip.value,'$.media_id') END=?1
+        UNION ALL
+        SELECT 1 FROM json_each(CASE WHEN json_valid(request) THEN request ELSE '{}' END, '$.audio_clips') clip
+        WHERE CASE WHEN clip.type='object' THEN json_extract(clip.value,'$.media_id') END=?1)",
+        [media_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub(super) fn delete_project(s: &AppState, v: &Value) -> Result<Value, String> {
     let c = db(s, &project_id(v)?)?;
     let id = strv(v, "id")?;
@@ -206,7 +240,7 @@ pub(super) fn delete_project(s: &AppState, v: &Value) -> Result<Value, String> {
 }
 
 pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,String> {
-    let pid=project_id(v)?; let c=db(s,&pid)?;
+    let pid=project_id(v)?; let mut c=db(s,&pid)?;
     if !export {let item=media(&c,Some(intv(v,"media_id")?)).ok_or("素材不存在")?;return probe(item["path"].as_str().ok_or("素材路径无效")?);}
     if let Some(id)=v["edit_id"].as_str(){c.query_row("SELECT id FROM edit_projects WHERE id=?",[id],|r|r.get::<_,String>(0)).optional().map_err(|e|e.to_string())?.ok_or(EDIT_PROJECT_MISSING)?;}
     let clips=v["clips"].as_array().ok_or("缺少主轨道片段")?;
@@ -218,17 +252,29 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
     let mut canonical=v.clone();
     for key in ["clips","audio_clips"] {if let Some(clips)=canonical[key].as_array_mut(){for clip in clips {if let Some(object)=clip.as_object_mut(){object.retain(|key,_|["media_id","start","end","speed","volume","at"].contains(&key.as_str()));}}}}
     let request=canonical.to_string();
+    let source_ids=clips.iter().chain(audios).map(|clip| intv(clip,"media_id"))
+        .collect::<Result<std::collections::HashSet<_>,_>>()?;
+    let check_sources=|connection:&Connection| -> Result<(),String> {
+        for &id in &source_ids {
+            if media(connection, Some(id)).is_none() { return Err("剪辑来源素材已被删除".into()); }
+        }
+        Ok(())
+    };
     if let Some(id)=v["edit_id"].as_str(){
-        let existing:Option<i64>=c.query_row("SELECT media_id FROM edit_outputs WHERE edit_id=? AND request=? ORDER BY media_id DESC LIMIT 1",params![id,request],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-        if let Some(item)=existing.and_then(|mid|media(&c,Some(mid))).filter(|m|m["path"].as_str().is_some_and(|path|Path::new(path).is_file())) {
-            if c.execute("UPDATE edit_projects SET status='exported' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
+        let existing:Option<i64>=tx.query_row("SELECT media_id FROM edit_outputs WHERE edit_id=? AND request=? ORDER BY media_id DESC LIMIT 1",params![id,request],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+        if let Some(item)=existing.and_then(|mid|media(&tx,Some(mid))).filter(|m|m["path"].as_str().is_some_and(|path|Path::new(path).is_file())) {
+            check_sources(&tx)?;
+            if tx.execute("UPDATE edit_projects SET status='exported' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
                 return Err(EDIT_PROJECT_MISSING.into());
             }
+            tx.commit().map_err(|e|e.to_string())?;
             return Ok(item);
         }
-        if c.execute("UPDATE edit_projects SET status='rendering' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
+        if tx.execute("UPDATE edit_projects SET status='rendering' WHERE id=?", [id]).map_err(|e| e.to_string())? == 0 {
             return Err(EDIT_PROJECT_MISSING.into());
         }
+        tx.commit().map_err(|e|e.to_string())?;
     }
     let root=PathBuf::from(strv(&project(s,&pid)?,"path")?);
     let work=root.join(format!(".editor-{}",Uuid::new_v4()));fs::create_dir_all(&work).map_err(|e|e.to_string())?;
@@ -303,7 +349,8 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
         if let Err(e)=run(&mut cmd){let _=fs::remove_file(&out);return Err(e);}
         let name=format!("{}.{}",v["name"].as_str().filter(|s|!s.trim().is_empty()).unwrap_or("剪辑作品").chars().take(100).collect::<String>(),ext);
         let saved = (|| {
-            let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+            check_sources(&tx)?;
             tx.execute("INSERT INTO media(name,path,kind,created_at) VALUES(?,?,?,?)",
                 params![name,out.to_string_lossy(),if audio{"audio"}else{"video"},now()]).map_err(|e|e.to_string())?;
             let mid = tx.last_insert_rowid();
@@ -323,11 +370,52 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
         saved
     })();
     let _=fs::remove_dir_all(&work);
-    if result.is_err(){if let Some(id)=v["edit_id"].as_str(){let _=c.execute("UPDATE edit_projects SET status='failed' WHERE id=?",[id]);}}
+    if result.is_err(){if let Some(id)=v["edit_id"].as_str(){let _=c.execute("UPDATE edit_projects SET status='failed' WHERE id=? AND status='rendering'",[id]);}}
     result
 }
 #[cfg(test)] mod tests {
     use super::*;
+
+    #[test]
+    fn detaching_media_preserves_unrelated_editor_tracks_and_outputs() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("INSERT INTO media(id,name,path,kind,created_at) VALUES
+            (1,'referenced','/input','video','1'),(2,'other','/other','audio','1'),
+            (3,'prior result','/prior','video','1'),(4,'other result','/result','video','1');
+            INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at) VALUES
+            ('cut','Cut','{}','exported','1','1'),('origin','Origin','{}','exported','1','1');
+            INSERT INTO edit_sources VALUES('cut',1),('cut',2);
+            INSERT INTO edit_outputs(edit_id,media_id,created_at) VALUES('origin',1,'2'),('origin',3,'1'),('cut',4,'1');").unwrap();
+        let mut draft = json!({"clips":[
+            {"id":"main","media_id":1},
+            {"id":"detached audio","media_id":1,"track":"audio","at":2},
+            {"id":"remaining audio","media_id":2,"track":"audio","at":6}
+        ],"format":"mp4","ratio":"9:16"});
+        c.execute("UPDATE edit_projects SET draft=? WHERE id='cut'", [draft.to_string()]).unwrap();
+        let before = json!({"clips":[{"media_id":2}],"other": {"media_id":1}}).to_string();
+        c.execute("UPDATE edit_outputs SET request=? WHERE media_id=3", [&before]).unwrap();
+        c.execute("UPDATE edit_outputs SET request=? WHERE media_id=4",
+            [json!({"audio_clips":[{"media_id":1}]}).to_string()]).unwrap();
+
+        let tx = c.transaction().unwrap();
+        detach_media(&tx, 1).unwrap();
+        tx.commit().unwrap();
+
+        draft["clips"].as_array_mut().unwrap().drain(..2);
+        let (saved, status): (String, String) = c.query_row("SELECT draft,status FROM edit_projects WHERE id='cut'", [],
+            |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&saved).unwrap(), draft);
+        assert_eq!(status, "draft");
+        assert_eq!(c.query_row("SELECT status FROM edit_projects WHERE id='origin'", [], |row| row.get::<_, String>(0)).unwrap(), "draft");
+        assert_eq!(c.query_row("SELECT request FROM edit_outputs WHERE media_id=3", [], |row| row.get::<_, String>(0)).unwrap(), before);
+        assert_eq!(c.query_row("SELECT request FROM edit_outputs WHERE media_id=4", [], |row| row.get::<_, Option<String>>(0)).unwrap(), None);
+        assert!(catalog::usages(&c, 1).unwrap().is_empty());
+        assert_eq!(catalog::usages(&c, 2).unwrap().len(), 1);
+        assert_eq!(catalog::usages(&c, 3).unwrap().len(), 1);
+        assert_eq!(catalog::usages(&c, 4).unwrap().len(), 1);
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM media", [], |row| row.get::<_, i64>(0)).unwrap(), 4);
+    }
 
     #[test]
     fn deleting_a_standalone_cut_preserves_media_and_rejects_stale_saves() {
@@ -639,7 +727,7 @@ pub(super) fn command(s: &AppState, v: &Value, export: bool) -> Result<Value,Str
             DROP TABLE scene_canvas_sources; DROP TABLE scene_canvases; ALTER TABLE scenes DROP COLUMN prompt; ALTER TABLE scenes DROP COLUMN creation_mode;
             PRAGMA user_version=6;").unwrap();
         migrate(&c).unwrap();migrate(&c).unwrap();
-        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),20);
+        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),PROJECT_SCHEMA_VERSION);
         assert_eq!(c.query_row("SELECT content FROM prompts",[],|r|r.get::<_,String>(0)).unwrap(),"保留内容");
         c.execute("INSERT INTO edit_projects(id,name,draft,status,created_at,updated_at) VALUES('cut','剪辑','{}','draft','1','1')",[]).unwrap();
         c.execute("INSERT INTO edit_sources VALUES('cut',1)",[]).unwrap();

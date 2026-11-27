@@ -226,11 +226,7 @@ fn validate(c: &Connection, resource: &str, value: &Value, create: bool) -> ApiR
     Ok(())
 }
 
-fn batch_delete(c: &mut Connection, resource: &str, value: &Value) -> ApiResult<Value> {
-    let table = match resource {
-        "asset-relations" => "asset_relations",
-        _ => table(resource)?,
-    };
+fn batch_ids(value: &Value) -> ApiResult<Vec<i64>> {
     let items = value["ids"].as_array()
         .filter(|ids| (1..=100).contains(&ids.len()))
         .ok_or_else(|| bad("ids 必须包含 1 到 100 个资源 ID"))?;
@@ -244,7 +240,15 @@ fn batch_delete(c: &mut Connection, resource: &str, value: &Value) -> ApiResult<
         }
         ids.push(id);
     }
+    Ok(ids)
+}
 
+fn batch_delete(c: &mut Connection, resource: &str, value: &Value) -> ApiResult<Value> {
+    let table = match resource {
+        "asset-relations" => "asset_relations",
+        _ => table(resource)?,
+    };
+    let ids = batch_ids(value)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql_error)?;
     let delete_sql = format!("DELETE FROM {table} WHERE id=?");
@@ -496,6 +500,29 @@ pub(crate) fn import_uploaded(state:&AppState,pid:&str,path:&Path,name:&str,role
 }
 
 pub(crate) fn action(state:&AppState,path:&str,value:Value)->ApiResult<Value>{
+    if path == "/media/delete-impact" {
+        let ids = batch_ids(&value)?;
+        return Ok(catalog::delete_impact(&db(state, &project_id(&value)?)?, &ids)?);
+    }
+    if path == "/media/batch-delete" {
+        let pid = project_id(&value)?;
+        let ids = batch_ids(&value)?;
+        let permanent = value["permanent"].as_bool().ok_or_else(|| bad("permanent 必须是布尔值"))?;
+        let reviewed = match value.get("detach_references") {
+            None | Some(Value::Bool(false)) => None,
+            Some(Value::Bool(true)) => Some(value["expected_usages"].as_object().filter(|reviewed|
+                reviewed.len() == ids.len() && ids.iter().all(|id| reviewed.get(&id.to_string()).is_some_and(Value::is_array)))
+                .ok_or_else(|| bad("请先核对每项素材的用途"))?),
+            _ => return Err(bad("detach_references 必须是布尔值")),
+        };
+        let _lock = state.guard.lock().map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "数据锁不可用".into()))?;
+        let root = PathBuf::from(strv(&project(state, &pid)?, "path")?);
+        let result = catalog::batch_delete(&mut db(state, &pid)?, &root, &ids, permanent, reviewed);
+        if result["items"].as_array().is_some_and(|items| items.iter().any(|item| item["status"] == "deleted")) {
+            touch(state, &pid);
+        }
+        return Ok(result);
+    }
     if let Some(action)=path.strip_prefix("/skills/") {
         return Ok(skills::command(state, action, &value)?);
     }
@@ -562,6 +589,137 @@ mod project_config_tests {
             json!({"deleted":true,"ids":ids,"count":2})
         );
         assert_eq!(crud(&state, "GET", &path, json!({})).unwrap(), json!([]));
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn media_batch_trash_processes_each_item_and_retries_safely() {
+        let (state, pid, path) = timeline_fixture();
+        let c = db(&state, &pid).unwrap();
+        c.execute_batch("INSERT INTO media(id,name,path,kind,created_at) VALUES
+            (1,'first','/fixture/first.png','image','1'),
+            (2,'used','/fixture/used.png','image','1'),
+            (3,'last','/fixture/last.png','image','1');
+            INSERT INTO assets(name,design_media_id,created_at) VALUES('Uses image',2,'1');").unwrap();
+        let media_path = format!("{path}/media");
+        let ids = json!([1, 2, 999, 3]);
+        let batch = |ids: &Value| action(&state, "/media/batch-delete", json!({"project_id":pid,"ids":ids,"permanent":false}));
+        assert_eq!(batch(&json!([1, 1])).unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(crud(&state, "DELETE", &media_path, json!({"ids":[1, 2]})).unwrap_err().0, StatusCode::CONFLICT);
+        assert_eq!(crud(&state, "GET", &media_path, json!({"usage":"trash"})).unwrap()["total"], 0);
+
+        c.execute("INSERT INTO background_jobs(operation,status,prompt,created_at,updated_at) VALUES('image','running','','1','1')", []).unwrap();
+        assert_eq!(batch(&json!([1])).unwrap()["items"][0]["status"], "failed");
+        c.execute("UPDATE background_jobs SET status='completed'", []).unwrap();
+        assert_eq!(batch(&ids).unwrap()["items"], json!([
+            {"id":1,"status":"deleted"},
+            {"id":2,"status":"skipped","error":"素材仍被使用，请在用途明细中查看并解除引用"},
+            {"id":999,"status":"skipped","error":"素材已不存在"},
+            {"id":3,"status":"deleted"}
+        ]));
+        let before_retry = catalog::revisions(&c).unwrap();
+        let retry = batch(&ids).unwrap();
+        assert_eq!(retry["items"][0], json!({"id":1,"status":"skipped","error":"素材已在回收站"}));
+        assert_eq!(retry["items"][3], json!({"id":3,"status":"skipped","error":"素材已在回收站"}));
+        assert_eq!(catalog::revisions(&c).unwrap(), before_retry);
+        assert_eq!(crud(&state, "GET", &media_path, json!({"usage":"trash"})).unwrap()["total"], 2);
+        drop(c);
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn media_batch_purge_preserves_shared_and_restored_files() {
+        let (state, pid, _) = timeline_fixture();
+        let root = PathBuf::from(strv(&project(&state, &pid).unwrap(), "path").unwrap());
+        let shared = root.join("assets/shared.png");
+        let restored = root.join("assets/restored.png");
+        let external = root.join("outside.png");
+        for path in [&shared, &restored, &external] { fs::write(path, b"fixture").unwrap(); }
+        let c = db(&state, &pid).unwrap();
+        for (id, path) in [(1, &shared), (2, &shared), (3, &restored), (4, &external)] {
+            c.execute("INSERT INTO media(id,name,path,kind,created_at,deleted_at) VALUES (?,'fixture',?,'image','1','1')",
+                params![id, path.to_str().unwrap()]).unwrap();
+        }
+        action(&state, "/media/restore", json!({"project_id":pid,"id":3})).unwrap();
+        let purge = |ids: Value| action(&state, "/media/batch-delete", json!({"project_id":pid,"ids":ids,"permanent":true})).unwrap();
+        let result = purge(json!([1, 3, 4]));
+        assert_eq!(result["items"], json!([
+            {"id":1,"status":"deleted"},
+            {"id":3,"status":"skipped","error":"素材当前不在回收站"},
+            {"id":4,"status":"failed","error":"仅允许操作本项目 assets 目录中的普通文件"}
+        ]));
+        assert!(shared.is_file() && restored.is_file() && external.is_file());
+        assert_eq!(purge(json!([1, 2]))["items"], json!([
+            {"id":1,"status":"skipped","error":"素材已永久删除"},
+            {"id":2,"status":"deleted"}
+        ]));
+        assert!(!shared.exists());
+        assert!(restored.is_file() && external.is_file());
+        assert!(action(&state, "/media/restore", json!({"project_id":pid,"id":1})).is_err());
+        drop(c);
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn media_force_delete_requires_current_review_and_detaches_existing_uses() {
+        let (state, pid, _) = timeline_fixture();
+        let root = PathBuf::from(strv(&project(&state, &pid).unwrap(), "path").unwrap());
+        let referenced = root.join("assets/used.png");
+        fs::write(&referenced, b"fixture").unwrap();
+        let c = db(&state, &pid).unwrap();
+        c.execute("INSERT INTO media(id,name,path,kind,created_at) VALUES(1,'used',?,'image','1')",
+            [referenced.to_str().unwrap()]).unwrap();
+        c.execute_batch("INSERT INTO media(id,name,path,kind,created_at) VALUES(2,'unused','/fixture/unused.png','image','1');
+            INSERT INTO assets(id,name,design_media_id,created_at) VALUES(1,'角色',1,'1');").unwrap();
+        let review = |ids: Value| action(&state, "/media/delete-impact", json!({"project_id":pid,"ids":ids})).unwrap();
+        let remove = |ids: Value, expected: Value| action(&state, "/media/batch-delete", json!({
+            "project_id":pid,"ids":ids,"permanent":false,"detach_references":true,"expected_usages":expected
+        }));
+        let old_uses = review(json!([1, 2]));
+        assert_eq!(old_uses["items"][0]["uses"][0]["purpose"], "资产主图");
+        assert_eq!(remove(json!([1, 2]), json!({"1":old_uses["items"][0]["uses"]})).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        c.execute_batch("INSERT INTO episodes(id,title,sort_order,created_at,cover_media_id) VALUES(1,'剧集',0,'1',1);").unwrap();
+        let result = remove(json!([1, 2]), json!({"1":old_uses["items"][0]["uses"],"2":[]})).unwrap();
+        assert_eq!(result["items"], json!([
+            {"id":1,"status":"failed","error":"素材用途已变化，请核对最新用途后重试"},
+            {"id":2,"status":"deleted"}
+        ]));
+        assert_eq!(c.query_row("SELECT cover_media_id FROM episodes WHERE id=1", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+
+        let uses = review(json!([1]));
+        assert_eq!(uses["items"][0]["uses"].as_array().unwrap().len(), 2);
+        c.execute_batch("UPDATE assets SET design_media_id=NULL WHERE id=1;
+            DELETE FROM asset_media WHERE asset_id=1 AND media_id=1;").unwrap();
+        assert_eq!(remove(json!([1]), json!({"1":uses["items"][0]["uses"]})).unwrap()["items"],
+            json!([{"id":1,"status":"deleted"}]));
+        assert_eq!(c.query_row("SELECT cover_media_id FROM episodes WHERE id=1", [], |r| r.get::<_,Option<i64>>(0)).unwrap(), None);
+        assert_eq!(review(json!([1]))["items"][0]["uses"], json!([]));
+        assert!(referenced.is_file());
+        action(&state, "/media/restore", json!({"project_id":pid,"id":1})).unwrap();
+        assert_eq!(review(json!([1]))["items"][0]["uses"], json!([]));
+        drop(c);
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
+    #[test]
+    fn media_force_purge_rolls_back_detachment_if_file_is_outside_assets() {
+        let (state, pid, _) = timeline_fixture();
+        let root = PathBuf::from(strv(&project(&state, &pid).unwrap(), "path").unwrap());
+        let file = root.join("outside.png");
+        fs::write(&file, b"fixture").unwrap();
+        let c = db(&state, &pid).unwrap();
+        c.execute("INSERT INTO media(id,name,path,kind,created_at) VALUES(1,'outside',?,'image','1')", [file.to_str().unwrap()]).unwrap();
+        c.execute_batch("INSERT INTO assets(id,name,design_media_id,created_at) VALUES(1,'角色',1,'1');
+            UPDATE media SET deleted_at='1' WHERE id=1;").unwrap();
+        let uses = action(&state, "/media/delete-impact", json!({"project_id":pid,"ids":[1]})).unwrap();
+        let request = json!({"project_id":pid,"ids":[1],"permanent":true,"detach_references":true,"expected_usages":{"1":uses["items"][0]["uses"]}});
+        assert_eq!(action(&state, "/media/batch-delete", request).unwrap()["items"], json!([
+            {"id":1,"status":"failed","error":"仅允许操作本项目 assets 目录中的普通文件"}
+        ]));
+        assert_eq!(c.query_row("SELECT design_media_id FROM assets WHERE id=1", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+        assert!(file.is_file());
+        drop(c);
         fs::remove_dir_all(state.root).unwrap();
     }
 

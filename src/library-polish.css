@@ -77,11 +77,47 @@ html .app .content:has(> .asset-library) {
 .asset-batch-toolbar .asset-batch-delete { margin-inline-start: auto; }
 
 .asset-batch-error {
-  flex-basis: 100%;
-  margin: 0;
   color: var(--ui-error);
   overflow-wrap: anywhere;
 }
+
+.asset-batch-review {
+  max-height: min(320px, 40vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.asset-batch-review ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.asset-batch-review > ul > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 6px 0;
+  border-top: 1px solid var(--ui-border);
+}
+
+.asset-batch-review > ul > li > div { min-width: 0; }
+.asset-batch-review b,
+.asset-batch-review small { display: block; overflow-wrap: anywhere; }
+.asset-batch-review .arco-btn { flex-shrink: 0; }
+
+.asset-batch-review .asset-batch-uses {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--ui-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.asset-batch-uses span { margin-inline-end: 8px; color: var(--ui-text); }
 
 .asset-select-page input,
 .asset-select-card input {
@@ -149,6 +185,8 @@ html .app .content:has(> .asset-library) {
   background: var(--ui-subtle);
   isolation: isolate;
 }
+
+.asset-library .library-thumbnail:disabled { cursor: not-allowed; }
 
 .asset-library .library-thumbnail img,
 .asset-library .library-thumbnail video {

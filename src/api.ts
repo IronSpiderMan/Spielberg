@@ -29,9 +29,6 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const { project_id, ...filters } = data;
     return jsonRequest<T>(`${projectPath(project_id, "media")}?${query(filters)}`, "GET");
   }
-  if (path === "/media/batch-delete") {
-    return jsonRequest<T>(projectPath(data.project_id, "media"), "DELETE", { ids: data.ids });
-  }
   if (path === "/media/import") {
     const file = selectedFile(data.source_path);
     if (file) {

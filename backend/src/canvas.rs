@@ -49,6 +49,33 @@ pub(super) fn normalize_asset_nodes(draft: &mut Value) {
             if node["kind"]=="scene" { node["kind"]=json!("clip"); } }
     }
 }
+
+pub(crate) fn detach_media(c: &Connection, media_id: i64) -> Result<(), String> {
+    let mut query = c.prepare("SELECT b.clip_id,b.draft FROM clip_canvases b
+        JOIN clip_canvas_sources s ON s.clip_id=b.clip_id WHERE s.media_id=?")
+        .map_err(|e| e.to_string())?;
+    let boards = query.query_map([media_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    for (clip_id, raw) in boards {
+        let mut draft: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        let nodes = draft.get_mut("nodes").and_then(Value::as_array_mut).ok_or("缺少画布节点")?;
+        let mut changed = false;
+        for node in nodes.iter_mut().filter_map(Value::as_object_mut) {
+            if node.get("ref_id").and_then(Value::as_i64) == Some(media_id)
+                && matches!(node.get("kind").and_then(Value::as_str), Some("media" | "image" | "audio" | "video")) {
+                node.remove("ref_id");
+                changed = true;
+            }
+        }
+        if changed {
+            c.execute("UPDATE clip_canvases SET draft=?,revision=revision+1 WHERE clip_id=?",
+                params![draft.to_string(), clip_id]).map_err(|e| e.to_string())?;
+        }
+    }
+    c.execute("DELETE FROM clip_canvas_sources WHERE media_id=?", [media_id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn validate(c: &Connection, draft: &Value) -> Result<HashSet<i64>, String> {
     if draft["version"] != 1 { return Err("画布版本无效".into()); }
     let nodes=draft["nodes"].as_array().ok_or("缺少画布节点")?;
@@ -97,11 +124,12 @@ pub fn command(s:&AppState,v:&Value,save:bool)->Result<Value,String> {
     let mode:Option<String>=c.query_row("SELECT creation_mode FROM clips WHERE id=?",[clip],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
     if mode.as_deref()!=Some("canvas"){return Err("画布片段不存在，请先创建画布片段".into());}
     if save {
-        let draft=&v["draft"]; let sources=validate(&c,draft)?;
+        let draft=&v["draft"];
         let revision=intv(v,"revision")?;
-        let tx=c.transaction().map_err(|e|e.to_string())?;
+        let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
         let current:i64=tx.query_row("SELECT revision FROM clip_canvases WHERE clip_id=?",[clip],|r|r.get(0)).optional().map_err(|e|e.to_string())?.unwrap_or(0);
         if revision!=current {return Err("画布已在其他窗口更新，请重新加载后再编辑；当前草稿可先导出保存".into());}
+        let sources=validate(&tx,draft)?;
         tx.execute("INSERT INTO clip_canvases VALUES(?,?,?) ON CONFLICT(clip_id) DO UPDATE SET draft=excluded.draft,revision=excluded.revision",params![clip,draft.to_string(),current+1]).map_err(|e|e.to_string())?;
         tx.execute("DELETE FROM clip_canvas_sources WHERE clip_id=?",[clip]).map_err(|e|e.to_string())?;
         for mid in sources {tx.execute("INSERT INTO clip_canvas_sources VALUES(?,?)",params![clip,mid]).map_err(|e|e.to_string())?;}
@@ -141,7 +169,7 @@ mod tests {
         assert_eq!(validate(&c,&draft).unwrap(),HashSet::from([1]));
         let uses=catalog::usages(&c,1).unwrap();assert_eq!(uses.len(),1);assert_eq!(uses[0]["target_id"],id);
         assert_eq!(c.query_row("SELECT COUNT(*) FROM canvas_board",[],|r|r.get::<_,i64>(0)).unwrap(),0);
-        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),20);
+        assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),PROJECT_SCHEMA_VERSION);
     }
     #[test]
     fn only_media_to_video_and_acyclic_connections_are_valid() {
@@ -164,6 +192,43 @@ mod tests {
         draft["edges"]=json!([{"id":"text-edge","from":"text","to":"out"}]);assert!(validate(&c,&draft).is_ok());
         draft["edges"]=json!([]);draft["nodes"][0]["ref_id"]=json!(2);assert!(validate(&c,&draft).is_err());
     }
+
+    #[test]
+    fn detaching_media_preserves_canvas_nodes_edges_and_other_references() {
+        let (state, project, episode) = fixture();
+        let clip = canvas_clip(&state, &project, &episode);
+        let project_id = project["id"].as_str().unwrap();
+        let clip_id = clip["id"].as_i64().unwrap();
+        let mut c = db(&state, project_id).unwrap();
+        c.execute_batch("INSERT INTO media(id,name,path,kind,created_at) VALUES
+            (1,'image','/image','image','1'),(2,'video','/video','video','1');").unwrap();
+        let mut draft = empty();
+        draft["nodes"] = json!([
+            {"id":"image","kind":"image","ref_id":1,"prompt":"Retain prompt","x":0,"y":0},
+            {"id":"video","kind":"video","ref_id":2,"x":400,"y":0},
+            {"id":"asset","kind":"asset","ref_id":1,"x":0,"y":400}
+        ]);
+        draft["edges"] = json!([{"id":"edge","from":"image","to":"video"}]);
+        let initial = json!({"project_id":project_id,"clip_id":clip_id,"revision":0,"draft":draft});
+        assert_eq!(command(&state, &initial, true).unwrap()["revision"], 1);
+
+        let tx = c.transaction().unwrap();
+        detach_media(&tx, 1).unwrap();
+        tx.commit().unwrap();
+        draft["nodes"][0].as_object_mut().unwrap().remove("ref_id");
+        assert_eq!(load(&c, clip_id).unwrap(), json!({"draft":draft,"revision":2}));
+        assert_eq!(validate(&c, &draft).unwrap(), HashSet::from([2]));
+        assert!(catalog::usages(&c, 1).unwrap().is_empty());
+        assert_eq!(catalog::usages(&c, 2).unwrap().len(), 1);
+        detach_media(&c, 1).unwrap();
+        assert_eq!(load(&c, clip_id).unwrap()["revision"], 2);
+        let mut stale = initial;
+        stale["revision"] = json!(1);
+        assert!(command(&state, &stale, true).is_err());
+        drop(c);
+        fs::remove_dir_all(state.root).unwrap();
+    }
+
     #[test]
     fn clips_are_isolated_and_copy_delete_preserve_reference_integrity() {
         let (s,p,ep)=fixture();let first=canvas_clip(&s,&p,&ep);let second=canvas_clip(&s,&p,&ep);let pid=p["id"].as_str().unwrap();

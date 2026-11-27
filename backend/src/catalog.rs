@@ -1,5 +1,7 @@
 use super::*;
 
+mod story_references;
+
 pub fn install(c: &Connection) -> Result<(), String> {
     // Earlier migrations run before the asset tables are renamed.
     let asset_table = if c.prepare("SELECT id FROM assets LIMIT 0").is_ok() { "assets" } else { "roles" };
@@ -35,20 +37,21 @@ pub fn install(c: &Connection) -> Result<(), String> {
     UNION ALL SELECT DISTINCT CAST(j.value AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景参考视频' FROM scene_options o JOIN scenes s ON s.id=o.scene_id JOIN episodes e ON e.id=s.episode_id JOIN json_each(CASE WHEN json_valid(o.value) THEN o.value ELSE '{}' END,'$.reference_video_media_ids') j
     UNION ALL SELECT DISTINCT CAST(j.value AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景参考音频' FROM scene_options o JOIN scenes s ON s.id=o.scene_id JOIN episodes e ON e.id=s.episode_id JOIN json_each(CASE WHEN json_valid(o.value) THEN o.value ELSE '{}' END,'$.reference_audio_media_ids') j
     UNION ALL SELECT sv.media_id,'scene',s.id,s.title,e.id,e.title,CASE WHEN s.video_media_id=sv.media_id THEN '当前视频' ELSE '候选视频' END FROM scene_videos sv JOIN scenes s ON s.id=sv.scene_id JOIN episodes e ON e.id=s.episode_id
-    UNION ALL SELECT es.media_id,'edit',0,p.name,NULL,NULL,'剪辑素材' FROM edit_sources es JOIN edit_projects p ON p.id=es.edit_id
-    UNION ALL SELECT eo.media_id,'edit',0,p.name,NULL,NULL,'剪辑产出' FROM edit_outputs eo JOIN edit_projects p ON p.id=eo.edit_id")
+    UNION ALL SELECT es.media_id,'edit',p.id,p.name,NULL,NULL,'剪辑素材' FROM edit_sources es JOIN edit_projects p ON p.id=es.edit_id
+    UNION ALL SELECT eo.media_id,'edit',p.id,p.name,NULL,NULL,'剪辑产出' FROM edit_outputs eo JOIN edit_projects p ON p.id=eo.edit_id")
         .replace("FROM role_media rm", &format!("FROM {image_links} rm"))
         .replace("rm.role_id", &format!("rm.{asset_key}"));
     let (clip_table, clip_videos, clip_scripts, clip_options) = if clip_schema {
         view = view.replace("'scene'", "'clip'").replace("场景", "片段").replace("scene_", "clip_").replace("FROM scenes s", "FROM clips s").replace("JOIN scenes s", "JOIN clips s");
         view.push_str("
             UNION ALL SELECT cs.media_id,'canvas',c.id,c.title,e.id,e.title,'画布素材' FROM clip_canvas_sources cs JOIN clips c ON c.id=cs.clip_id JOIN episodes e ON e.id=c.episode_id
-            UNION ALL SELECT j.value,'scene',s.id,s.title,e.id,e.title,'场景共享参考图' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(s.reference_media_ids) j
-            UNION ALL SELECT j.value,'scene',s.id,s.title,e.id,e.title,'场景共享参考音频' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(s.reference_audio_media_ids) j
-            UNION ALL SELECT j.value,'scene',s.id,s.title,e.id,e.title,'场景参考视频' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(s.generation_options,'$.reference_video_media_ids') j
-            UNION ALL SELECT json_extract(s.generation_options,'$.first_media_id'),'scene',s.id,s.title,e.id,e.title,'场景首帧' FROM scenes s JOIN episodes e ON e.id=s.episode_id WHERE json_extract(s.generation_options,'$.first_media_id') IS NOT NULL
-            UNION ALL SELECT json_extract(s.generation_options,'$.last_media_id'),'scene',s.id,s.title,e.id,e.title,'场景尾帧' FROM scenes s JOIN episodes e ON e.id=s.episode_id WHERE json_extract(s.generation_options,'$.last_media_id') IS NOT NULL
+            UNION ALL SELECT DISTINCT CAST(j.value AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景共享参考图' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(CASE WHEN json_valid(s.reference_media_ids) THEN s.reference_media_ids ELSE '[]' END) j
+            UNION ALL SELECT DISTINCT CAST(j.value AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景共享参考音频' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(CASE WHEN json_valid(s.reference_audio_media_ids) THEN s.reference_audio_media_ids ELSE '[]' END) j
+            UNION ALL SELECT DISTINCT CAST(j.value AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景参考视频' FROM scenes s JOIN episodes e ON e.id=s.episode_id JOIN json_each(CASE WHEN json_valid(s.generation_options) THEN s.generation_options ELSE '{}' END,'$.reference_video_media_ids') j
+            UNION ALL SELECT CAST(json_extract(CASE WHEN json_valid(s.generation_options) THEN s.generation_options ELSE '{}' END,'$.first_media_id') AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景首帧' FROM scenes s JOIN episodes e ON e.id=s.episode_id
+            UNION ALL SELECT CAST(json_extract(CASE WHEN json_valid(s.generation_options) THEN s.generation_options ELSE '{}' END,'$.last_media_id') AS INTEGER),'scene',s.id,s.title,e.id,e.title,'场景尾帧' FROM scenes s JOIN episodes e ON e.id=s.episode_id
             UNION ALL SELECT sv.media_id,'scene',s.id,s.title,e.id,e.title,CASE WHEN s.video_media_id=sv.media_id THEN '当前视频' ELSE '候选视频' END FROM scene_videos sv JOIN scenes s ON s.id=sv.scene_id JOIN episodes e ON e.id=s.episode_id");
+        view.push_str(story_references::ADDITIONAL_USAGE);
         ("clips","clip_videos","clip_scripts","clip_options")
     } else { ("scenes","scene_videos","scene_scripts","scene_options") };
     if episode_final_video {
@@ -77,7 +80,12 @@ pub fn install(c: &Connection) -> Result<(), String> {
         let sql_table = if table == "roles" { asset_table } else { table };
         for event in ["INSERT","UPDATE"] {
             for column in &columns {
-                c.execute_batch(&format!("CREATE TRIGGER IF NOT EXISTS active_{table}_{column}_{event} BEFORE {event} ON {sql_table} WHEN EXISTS(SELECT 1 FROM media WHERE id=NEW.{column} AND deleted_at IS NOT NULL) BEGIN SELECT RAISE(ABORT,'素材已在回收站，请先恢复'); END;")).map_err(|e|e.to_string())?;
+                let trigger = format!("active_{table}_{column}_{event}");
+                let changed = if event == "UPDATE" { format!("NEW.{column} IS NOT OLD.{column} AND ") } else { String::new() };
+                c.execute_batch(&format!("DROP TRIGGER IF EXISTS {trigger};
+                    CREATE TRIGGER {trigger} BEFORE {event} ON {sql_table}
+                    WHEN {changed}EXISTS(SELECT 1 FROM media WHERE id=NEW.{column} AND deleted_at IS NOT NULL)
+                    BEGIN SELECT RAISE(ABORT,'素材已在回收站，请先恢复'); END;")).map_err(|e|e.to_string())?;
             }
         }
     }
@@ -93,9 +101,34 @@ pub fn revisions(c: &Connection) -> Result<Value,String> {
 }
 
 pub fn usages(c:&Connection, id:i64)->Result<Vec<Value>,String> {
-    let mut q=c.prepare("SELECT kind,target_id,title,episode_id,episode_title,purpose FROM asset_usage WHERE media_id=? ORDER BY kind,target_id,purpose").map_err(|e|e.to_string())?;
-    let rows=q.query_map([id],|r|Ok(json!({"kind":(if r.get::<_,String>(0)?=="role" {"asset".to_string()} else {r.get::<_,String>(0)?}),"target_id":r.get::<_,i64>(1)?,"title":r.get::<_,String>(2)?,"episode_id":r.get::<_,Option<i64>>(3)?,"episode_title":r.get::<_,Option<String>>(4)?,"purpose":r.get::<_,String>(5)?.replace("角色","资产").replace("音色参考","音频参考")}))).map_err(|e|e.to_string())?;
-    rows.collect::<Result<Vec<_>,_>>().map_err(|e|e.to_string())
+    Ok(usages_by_id(c, &[id])?.remove(&id).unwrap_or_default())
+}
+
+fn usages_by_id(c: &Connection, ids: &[i64]) -> Result<std::collections::HashMap<i64, Vec<Value>>, String> {
+    let mut q=c.prepare("SELECT media_id, kind, target_id, title, episode_id, episode_title, purpose,
+        CASE WHEN kind='edit' THEN CAST(target_id AS TEXT) END
+        FROM asset_usage WHERE media_id IN (SELECT value FROM json_each(?))
+        ORDER BY media_id,kind,target_id,purpose,episode_id,episode_title,title").map_err(|e|e.to_string())?;
+    let rows=q.query_map([json!(ids).to_string()],|r|{
+        let kind=r.get::<_,String>(1)?;
+        let mut usage=json!({"kind":if kind=="role" {"asset"} else {&kind},"target_id":if kind=="edit" {0} else {r.get::<_,i64>(2)?},
+            "title":r.get::<_,String>(3)?,"episode_id":r.get::<_,Option<i64>>(4)?,"episode_title":r.get::<_,Option<String>>(5)?,
+            "purpose":r.get::<_,String>(6)?.replace("角色","资产").replace("音色参考","音频参考")});
+        if let Some(edit_id)=r.get::<_,Option<String>>(7)? { usage["edit_id"]=json!(edit_id); }
+        Ok((r.get::<_,i64>(0)?, usage))
+    }).map_err(|e|e.to_string())?;
+    let mut result = std::collections::HashMap::<_, Vec<_>>::new();
+    for row in rows {
+        let (id, usage) = row.map_err(|e| e.to_string())?;
+        result.entry(id).or_default().push(usage);
+    }
+    Ok(result)
+}
+
+pub fn delete_impact(c: &Connection, ids: &[i64]) -> Result<Value, String> {
+    let mut uses = usages_by_id(c, ids)?;
+    let items = ids.iter().map(|id| json!({"id": id, "uses": uses.remove(id).unwrap_or_default()})).collect::<Vec<_>>();
+    Ok(json!({"items": items}))
 }
 
 pub fn list(c:&Connection,v:&Value)->Result<Value,String> {
@@ -117,11 +150,22 @@ pub fn no_running_jobs(c:&Connection)->Result<(),String> {
     Ok(())
 }
 
+fn is_used(c: &Connection, id: i64) -> Result<bool, String> {
+    c.query_row("SELECT EXISTS(SELECT 1 FROM asset_usage WHERE media_id=?)", [id], |row| row.get(0))
+        .map_err(|e| e.to_string())
+}
+
 pub fn trash(c:&Connection,id:i64)->Result<(),String> {
     // A generating task may be reading an unassigned input asset.
     no_running_jobs(c)?;
-    if !usages(c,id)?.is_empty() { return Err("素材仍被使用，请在用途明细中查看并解除引用".into()); }
-    if c.execute("UPDATE media SET deleted_at=? WHERE id=? AND deleted_at IS NULL",params![now(),id]).map_err(|e|e.to_string())? != 1 { return Err("素材不存在或已在回收站".into()); }
+    if is_used(c, id)? { return Err("素材仍被使用，请在用途明细中查看并解除引用".into()); }
+    move_to_trash(c, id)
+}
+
+fn move_to_trash(c: &Connection, id: i64) -> Result<(), String> {
+    if c.execute("UPDATE media SET deleted_at=? WHERE id=? AND deleted_at IS NULL AND purged_at IS NULL", params![now(), id]).map_err(|e| e.to_string())? != 1 {
+        return Err("素材不存在或已在回收站".into());
+    }
     Ok(())
 }
 
@@ -134,21 +178,91 @@ pub fn owned_file(root:&Path,path:&Path)->Result<PathBuf,String> {
     Ok(resolved)
 }
 
-pub fn purge(c:&Connection,root:&Path,id:i64)->Result<(),String> {
-    no_running_jobs(c)?;
-    let path:String=c.query_row("SELECT path FROM media WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL",[id],|r|r.get(0)).map_err(|_|"仅允许永久删除回收站素材".to_string())?;
-    if !usages(c,id)?.is_empty() { return Err("素材仍被引用".into()); }
-    if Path::new(&path).exists() {
-        let owned=owned_file(root,Path::new(&path))?;
+pub fn restore(c: &mut Connection, id: i64) -> Result<(), String> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let path: String = tx.query_row("SELECT path FROM media WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL", [id], |row| row.get(0))
+        .optional().map_err(|e| e.to_string())?.ok_or("素材不在回收站")?;
+    if !Path::new(&path).is_file() { return Err("素材文件缺失，无法恢复".into()); }
+    tx.execute("UPDATE media SET deleted_at=NULL WHERE id=?", [id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+pub fn purge(c: &mut Connection, root: &Path, id: i64) -> Result<(), String> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    no_running_jobs(&tx)?;
+    let path: String = tx.query_row("SELECT path FROM media WHERE id=? AND deleted_at IS NOT NULL AND purged_at IS NULL", [id], |row| row.get(0))
+        .optional().map_err(|e| e.to_string())?.ok_or("仅允许永久删除回收站素材")?;
+    if is_used(&tx, id)? { return Err("素材仍被引用".into()); }
+    purge_trashed(&tx, root, id, Path::new(&path))?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn purge_trashed(c: &Connection, root: &Path, id: i64, path: &Path) -> Result<(), String> {
+    // Keep the ID reserved so an old generation result cannot refer to a new asset.
+    c.execute("UPDATE media SET purged_at=? WHERE id=?", params![now(), id]).map_err(|e| e.to_string())?;
+    if path.try_exists().map_err(|e| e.to_string())? {
+        let owned=owned_file(root,path)?;
         let mut q=c.prepare("SELECT path FROM media WHERE id!=? AND purged_at IS NULL").map_err(|e|e.to_string())?;
         let others=q.query_map([id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string())?;
         let mut shared=false;
         for other in others {if Path::new(&other.map_err(|e|e.to_string())?).canonicalize().ok().as_ref()==Some(&owned){shared=true;break}}
         if !shared{fs::remove_file(owned).map_err(|e|e.to_string())?;}
     }
-    // Keep the ID reserved so an old generation result cannot refer to a new asset.
-    c.execute("UPDATE media SET purged_at=? WHERE id=?",params![now(),id]).map_err(|e|e.to_string())?;
     Ok(())
+}
+
+pub fn batch_delete(c: &mut Connection, root: &Path, ids: &[i64], permanent: bool,
+    reviewed: Option<&serde_json::Map<String, Value>>) -> Value {
+    let items: Vec<_> = ids.iter().map(|&id| {
+        let expected = reviewed.and_then(|reviewed| reviewed.get(&id.to_string()));
+        match delete_one(c, root, id, permanent, expected) {
+            Ok(None) => json!({"id": id, "status": "deleted"}),
+            Ok(Some(reason)) => json!({"id": id, "status": "skipped", "error": reason}),
+            Err(error) => json!({"id": id, "status": "failed", "error": error}),
+        }
+    }).collect();
+    json!({"items": items})
+}
+
+fn delete_one(c: &mut Connection, root: &Path, id: i64, permanent: bool, expected: Option<&Value>) -> Result<Option<&'static str>, String> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let row: Option<(String, bool, bool)> = tx.query_row(
+        "SELECT path, deleted_at IS NOT NULL, purged_at IS NOT NULL FROM media WHERE id=?", [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).optional().map_err(|e| e.to_string())?;
+    let Some((path, trashed, purged)) = row else { return Ok(Some("素材已不存在")); };
+    if purged { return Ok(Some("素材已永久删除")); }
+    if permanent != trashed {
+        return Ok(Some(if permanent { "素材当前不在回收站" } else { "素材已在回收站" }));
+    }
+    let detach = if let Some(expected) = expected {
+        let expected = expected.as_array().ok_or("缺少已确认的素材用途")?;
+        let uses = usages(&tx, id)?;
+        // Another edit, or another deletion in this batch, can remove a reviewed use.
+        if uses.iter().any(|usage| !expected.contains(usage)) {
+            return Err("素材用途已变化，请核对最新用途后重试".into());
+        }
+        !uses.is_empty()
+    } else {
+        if is_used(&tx, id)? { return Ok(Some("素材仍被使用，请在用途明细中查看并解除引用")); }
+        false
+    };
+    no_running_jobs(&tx)?;
+    if detach {
+        story_references::detach(&tx, id)?;
+        canvas::detach_media(&tx, id)?;
+        editor::detach_media(&tx, id)?;
+        if is_used(&tx, id)? {
+            return Err("素材仍有引用无法自动解除，请查看素材用途".into());
+        }
+    }
+    if permanent {
+        purge_trashed(&tx, root, id, Path::new(&path))?;
+    } else {
+        move_to_trash(&tx, id)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(None)
 }
 
 pub fn files_under(dir:&Path)->Result<Vec<PathBuf>,String> {
@@ -269,12 +383,12 @@ mod tests {
     fn cleanup_is_reversible_and_purge_cannot_delete_external_files() {
         let root=std::env::temp_dir().join(Uuid::new_v4().to_string());fs::create_dir_all(root.join("assets")).unwrap();
         let file=root.join("assets/orphan.png");fs::write(&file,b"test").unwrap();
-        let c=Connection::open_in_memory().unwrap();migrate(&c).unwrap();
+        let mut c=Connection::open_in_memory().unwrap();migrate(&c).unwrap();
         let scan=disk_scan(&c,&root).unwrap();assert_eq!(scan["files"].as_array().unwrap().len(),1);
         cleanup(&c,&root,&json!({"files":[file]})).unwrap();
         assert!(file.exists());assert_eq!(list(&c,&json!({"usage":"trash"})).unwrap()["total"],1);
         assert_eq!(disk_scan(&c,&root).unwrap()["files"].as_array().unwrap().len(),0);
-        let id=c.last_insert_rowid();purge(&c,&root,id).unwrap();assert!(!file.exists());
+        let id=c.last_insert_rowid();purge(&mut c,&root,id).unwrap();assert!(!file.exists());
         assert_eq!(list(&c,&json!({"usage":"trash"})).unwrap()["total"],0);
         // Purging reserves its ID, and never unlinks a file shared by another record.
         fs::write(&file,b"shared").unwrap();
@@ -282,10 +396,10 @@ mod tests {
         assert!(c.last_insert_rowid()>id);
         let alias=root.join("assets/./orphan.png");
         c.execute("INSERT INTO media(name,path,kind,created_at,deleted_at) VALUES('alias',?,'image','1','1')",[alias.to_string_lossy().as_ref()]).unwrap();
-        purge(&c,&root,c.last_insert_rowid()).unwrap();assert!(file.exists());
+        let alias_id=c.last_insert_rowid();purge(&mut c,&root,alias_id).unwrap();assert!(file.exists());
         let external=root.join("outside.png");fs::write(&external,b"keep").unwrap();
         c.execute("INSERT INTO media(name,path,kind,created_at,deleted_at) VALUES('external',?,'image','1','1')",[external.to_string_lossy().as_ref()]).unwrap();
-        assert!(purge(&c,&root,c.last_insert_rowid()).is_err());assert!(external.exists());
+        let external_id=c.last_insert_rowid();assert!(purge(&mut c,&root,external_id).is_err());assert!(external.exists());
         fs::remove_dir_all(root).unwrap();
     }
 }
