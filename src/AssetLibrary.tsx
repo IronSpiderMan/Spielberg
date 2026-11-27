@@ -25,6 +25,13 @@ type BatchDeleteResult = {
 type DeleteImpactItem = {id:number;uses:AssetUsage[]};
 type DeleteImpact = {uses:Map<number,AssetUsage[]>;error?:never}|{error:string;uses?:never};
 const DELETE_BATCH_SIZE = 100;
+const assetTimestampOptions: Intl.DateTimeFormatOptions = {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+};
 const bytes = (value:number) => value < 1048576 ? `${(value/1024).toFixed(1)} KB` : `${(value/1048576).toFixed(1)} MB`;
 const errorText = (error:unknown) => error instanceof Error ? error.message : String(error);
 function MediaDimensions({media}:{media:Media}) {
@@ -33,17 +40,18 @@ function MediaDimensions({media}:{media:Media}) {
     let active=true;setSize("");
     const url=imageUrl(media);
     if(media.kind==="image"){
-      const image=new Image();image.onload=()=>{if(active)setSize(`${image.naturalWidth} × ${image.naturalHeight} px`);};image.onerror=()=>{if(active)setSize("尺寸暂不可用");};image.src=url;
+      const image=new Image();image.onload=()=>{if(active)setSize(`${image.naturalWidth}×${image.naturalHeight} px`);};image.onerror=()=>{if(active)setSize("尺寸暂不可用");};image.src=url;
       return()=>{active=false;image.src="";};
     }
     if(media.kind==="video"){
       const video=document.createElement("video");video.preload="metadata";
-      video.onloadedmetadata=()=>{if(active)setSize(`${video.videoWidth} × ${video.videoHeight} px`);};video.onerror=()=>{if(active)setSize("尺寸未知");};video.src=url;
+      video.onloadedmetadata=()=>{if(active)setSize(`${video.videoWidth}×${video.videoHeight} px`);};video.onerror=()=>{if(active)setSize("尺寸未知");};video.src=url;
       return()=>{active=false;video.removeAttribute("src");video.load();};
     }
     return()=>{active=false;};
   },[media.kind,media.path]);
-  return <small className="asset-dimensions">{size||"读取尺寸中…"}</small>;
+  const dimensions=size||"读取尺寸中…";
+  return <small className="asset-dimensions" title={dimensions}>{dimensions.replace(/ px$/, "")}</small>;
 }
 export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {data:Snapshot;reload:()=>void|Promise<void>;onLocate:(usage:AssetUsage)=>void;onImageToImage:(media:Media)=>void}) {
   const [kind,setKind]=useState("all"),[query,setQuery]=useState(""),[search,setSearch]=useState(""),[filter,setFilter]=useState("all");
@@ -284,6 +292,8 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
     {error?<div className="library-status" role="alert"><div><b>素材暂时未能加载</b><p>{error}</p></div><Button onClick={()=>setVersion(v=>v+1)}>重新加载</Button></div>:<Spin loading={loading} style={{display:"block"}}>
       <div className="library-grid">{items.map(m=>{
         const selected=selection.has(m.id);
+        const createdAt=new Date(Number(m.created_at)*1000);
+        const usageLabel=m.usage_count?`使用中 · ${m.usage_count} 处用途`:"未使用 · 查看用途";
         return <article className="library-card" key={m.id} tabIndex={selecting?undefined:0} aria-label={m.name} data-selected={selecting&&selected}>
         {selecting&&<label className="asset-select-card">
           <input type="checkbox" aria-label={`选择 ${m.name}`} checked={selected}
@@ -296,8 +306,17 @@ export default function AssetLibrary({data,reload,onLocate,onImageToImage}: {dat
           <span className="library-preview-hint">{selecting?(selected?"取消选择":"选择"):<><Eye size={15}/>预览</>}</span>
           <Tag>{m.kind==="video"?"视频":m.kind==="image"?"图片":m.kind==="audio"?"音频":"文件"}</Tag>
         </button>
-        <div className="library-card-copy"><b title={m.name}>{m.name}</b>{(m.kind==="image"||m.kind==="video")&&<MediaDimensions media={m}/>}<small>{new Date(Number(m.created_at)*1000).toLocaleString()}</small></div>
-        {filter!=="trash"&&m.kind!=="file"&&<button type="button" className="asset-usage-link" data-used={m.usage_count>0} onClick={()=>setTracking(m)}>{m.usage_count?`使用中 · ${m.usage_count} 处用途`:"未使用 · 查看用途"}</button>}
+        <div className="library-card-copy">
+          <b title={m.name}>{m.name}</b>
+          <div className="asset-card-meta">
+            {(m.kind==="image"||m.kind==="video")&&<MediaDimensions media={m}/>}
+            <small className="asset-created-at" title={createdAt.toLocaleString()}>{createdAt.toLocaleString("zh-CN",assetTimestampOptions)}</small>
+            {filter!=="trash"&&m.kind!=="file"&&<button type="button" className="asset-usage-link" data-used={m.usage_count>0}
+              title={usageLabel} aria-label={usageLabel} onClick={()=>setTracking(m)}>
+              <span>{m.usage_count?`使用中 ${m.usage_count}处`:"未使用"}</span>
+            </button>}
+          </div>
+        </div>
         {!selecting&&<div className="asset-card-actions">
           {filter==="trash"?<Button size="small" disabled={busy} icon={<RotateCcw size={14}/>} onClick={()=>restoreMedia(m)}>恢复素材</Button>:m.kind==="image"?<><Button size="small" icon={<WandSparkles size={14}/>} onClick={()=>onImageToImage(m)}>图生图</Button><Button size="small" onClick={()=>beginAssignment(m)}>设置用途</Button></>:m.kind==="video"?<Button size="small" onClick={()=>beginAssignment(m)}>设置用途</Button>:m.kind==="audio"?<Button size="small" onClick={()=>{setAudioEditing(true);setPreview(m);}}>裁剪音频</Button>:<Button size="small" onClick={()=>exportAsset(m)}>导出文件</Button>}
           <Dropdown trigger="click" droplist={<Menu onClickMenuItem={key=>{if(key==="reveal")void revealAsset(m);if(key==="rename")setRename({...m});if(key==="export")void exportAsset(m);if(key==="delete")openDelete(m);if(key==="usage")setTracking(m);}}>

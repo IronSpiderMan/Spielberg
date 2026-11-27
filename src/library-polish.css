@@ -254,11 +254,30 @@ html .app .content:has(> .asset-library) {
   font-variant-numeric: tabular-nums;
 }
 
+.asset-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.asset-card-meta > small,
+.asset-usage-link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-card-meta .asset-created-at {
+  flex-shrink: 2;
+}
+
 .asset-library .asset-usage-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 2px;
+  align-self: center;
+  gap: 4px;
+  min-width: 0;
+  margin-inline-start: auto;
   color: var(--ui-muted);
   font-size: 11px;
   line-height: 1.5;
@@ -266,6 +285,7 @@ html .app .content:has(> .asset-library) {
 }
 
 .asset-library .asset-usage-link::before {
+  flex-shrink: 0;
   width: 5px;
   height: 5px;
   border-radius: 50%;
