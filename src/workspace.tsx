@@ -53,7 +53,6 @@ Tabs
 import { copyText, open, save as saveDialog } from "./platform";
 import {
 ArrowDown,
-ArrowLeft,
 ArrowUp,
 Bot,
 GitBranch,
@@ -1848,9 +1847,7 @@ export function ClipEditor({
     }}>
       <div className="scene-editor-heading">
         <div className="scene-editor-heading-title">
-          <Button type="text" disabled={pastingImages || uploadingImageReferences} onClick={closeEditor}>
-            ← 返回
-          </Button>
+          <PageBackButton disabled={pastingImages || uploadingImageReferences} onClick={closeEditor} />
           <span className="subtle" role="status">{dirty ? (autoSaveStatus.includes("失败") ? autoSaveStatus : "待自动保存…") : autoSaveStatus}</span>
         </div>
         <div className="scene-editor-actions">
@@ -2236,7 +2233,7 @@ export function Roles({ data, reload, initialRoleId }: { data: Snapshot; reload:
     <section ref={roleLibraryRef} className="role-library" aria-label="资产库" >
       {detail ? <div className="role-detail-page">
         <div className="role-detail-topbar">
-          <Button  type="text" icon={<ArrowLeft size={16} />} onClick={closeRoleDetail}>资产列表</Button>
+          <PageBackButton destination="资产列表" onClick={closeRoleDetail} />
           <span>资产档案</span>
           <RevealFileButton path={detailImages[0]?.path || (supportsAudioReferences(detail.category) ? detail.audios?.[0]?.path : undefined)} />
           <ImageGeneratorButton />

@@ -686,7 +686,7 @@ c.execute('UPDATE agent_sessions SET messages=? WHERE id=?',(json.dumps(messages
   await page.waitForFunction(expected=>document.querySelector('.scene-editor-page textarea[aria-label="视频 Prompt"]')?.value===expected,updatedClip.prompt);
   await page.screenshot({path:path.join(screenshots,'editor-agent.png'),animations:'disabled'});
   await editorAgent.getByRole('button',{name:'关闭 Agent 面板',exact:true}).click();
-  await page.locator('.scene-editor-heading').getByRole('button',{name:'← 返回',exact:true}).click();
+  await page.locator('.scene-editor-heading').getByRole('button',{name:'返回',exact:true}).click();
   await page.locator('.scene-settings-page').getByRole('tab',{name:'对照',exact:true}).click();
   const sceneDescription=page.getByRole('textbox',{name:'场景描述',exact:true});
   await sceneDescription.fill('还未保存的场景描述');

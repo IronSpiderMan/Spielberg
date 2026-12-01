@@ -130,10 +130,8 @@
 .section-title p, .page-heading p { margin: 6px 0 0; font-size: 13px; color: var(--ui-secondary-text); line-height: 1.7; }
 .helper, .subtle { color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
 .arco-btn { border-radius: var(--ui-radius-control); font-weight: 500; transition: background-color 180ms, border-color 180ms, color 180ms; }
-.page-back-button { flex: none; }
-@media (max-width: 760px) {
-  .page-back-button.arco-btn { padding-inline: 8px; }
-}
+.arco-btn.page-back-button { flex: none; padding-inline: 0; }
+.arco-btn.page-back-button:not(.arco-btn-disabled) { color: var(--ui-secondary-text); }
 .arco-btn-secondary:not(.arco-btn-disabled) { background: var(--ui-surface); border: 1px solid var(--ui-border); color: var(--ui-secondary-text); }
 .arco-btn-secondary:not(.arco-btn-disabled):hover { background: var(--ui-subtle); border-color: var(--studio-control-border); }
 .arco-btn-primary:not(.arco-btn-disabled) { background: var(--ui-primary); border-color: var(--ui-primary); }
@@ -440,7 +438,7 @@ html[data-theme="dark"] .scene-thumb, html[data-theme="dark"] .episode-cover,
 html[data-theme="dark"] .library-thumbnail, html[data-theme="dark"] .scene-image-preview,
 html[data-theme="dark"] .image-result, html[data-theme="dark"] .project-art { background: var(--ui-subtle); color: var(--ui-secondary-text); }
 html[data-theme="dark"] .arco-btn-secondary:not(.arco-btn-disabled) { background: var(--ui-surface); border-color: var(--ui-border); color: var(--ui-secondary-text); }
-html[data-theme="dark"] .arco-btn-text:not(.arco-btn-disabled) { color: var(--ui-primary); }
+html[data-theme="dark"] .arco-btn-text:not(.arco-btn-disabled, .page-back-button) { color: var(--ui-primary); }
 html[data-theme="dark"] .nav .arco-menu-selected, html[data-theme="dark"] .nav .arco-menu-selected:hover,
 html[data-theme="dark"] .side-bottom .arco-btn[data-active=true] { background: var(--ui-accent-soft) !important; color: var(--ui-primary) !important; }
 html[data-theme="dark"] .welcome, html[data-theme="dark"] .splash { background: var(--ui-bg); color: var(--ui-text); }
@@ -538,7 +536,6 @@ html[data-theme="dark"] .prompt-mention.scene { color: var(--ui-primary); backgr
 html[data-theme="dark"] .prompt-mention.missing { color: #ffd18a; background: #49391f; }
 html[data-theme="dark"] .prompt-suggestions b { color: var(--ui-primary); }
 html[data-theme="dark"] .empty-scene { border-color: var(--ui-border); color: var(--ui-muted); }
-html[data-theme="dark"] .scene-editor-heading .arco-btn-text { color: var(--ui-secondary-text); }
 html[data-theme="dark"] .arco-input-inner-wrapper input::placeholder,
 html[data-theme="dark"] input::placeholder,
 html[data-theme="dark"] textarea::placeholder { color: var(--ui-muted); opacity: 1; }

@@ -214,8 +214,6 @@ html[data-theme="dark"] .infinite-canvas .ic-node header small { color: color-mi
 @media (max-width: 700px) {
   .infinite-canvas .ic-heading { gap: 8px; }
   .infinite-canvas .ic-heading > div { max-width: 100%; }
-  .infinite-canvas .ic-heading > div:first-child > .arco-btn-text { width: 32px; padding: 0; font-size: 0; justify-content: center; }
-  .infinite-canvas .ic-heading > div:first-child > .arco-btn-text .arco-btn-icon { margin: 0; }
   .infinite-canvas .ic-heading .ic-actions { margin-left: auto; }
   .infinite-canvas .ic-heading .ic-actions > button:not(.arco-btn-primary) { display: inline-flex; font-size: 0; width: 32px; padding: 0; justify-content: center; gap: 0; }
   .infinite-canvas .ic-heading .ic-actions > button:not(.arco-btn-primary) .arco-btn-icon { margin: 0; }

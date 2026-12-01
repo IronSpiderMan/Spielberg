@@ -2,6 +2,7 @@ import { Button, Modal } from "@arco-design/web-react";
 import { Check, CheckCircle2, Music, Pause, Play, RotateCcw, Save, Scissors, AudioLines, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { imageUrl, post, type Media } from "../core";
+import { pageBackButtonProps } from "../ui";
 import { AudioWaveform, useAudioWaveform } from "./AudioWaveform";
 import { TrimTimeField } from "./TrimTimeField";
 import { VideoTrimTimeline } from "./VideoTrimTimeline";
@@ -105,7 +106,8 @@ function AudioPreview({media, projectId, allowEdit = true, initialEditing = fals
     <div className="audio-preview-summary">
       <span className="audio-file-icon"><Music size={23}/></span>
       <div className="audio-file-copy"><strong title={source.name}>{source.name}</strong><span>{source.path.split(".").pop()?.toUpperCase()} 音频<i/>{duration > 0 ? `总时长 ${time(duration)}` : "正在读取音频…"}</span></div>
-      {allowEdit && projectId && <Button icon={editing ? <Music size={15}/> : <Scissors size={15}/>} disabled={!ready || saving} onClick={()=>{player.current?.pause(); setEditing(!editing);}}>{editing ? "返回预览" : "编辑 / 裁剪"}</Button>}
+      {allowEdit && projectId && <Button {...(editing ? pageBackButtonProps("预览") : {icon: <Scissors size={15}/>, children: "编辑 / 裁剪"})}
+        disabled={!ready || saving} onClick={()=>{player.current?.pause(); setEditing(!editing);}} />}
     </div>
     <audio className="audio-native-player" key={source.path} ref={player} controls={!editing && !studioPlayback}
       autoPlay={autoPlay} preload="metadata" src={imageUrl(source)} aria-label="素材音频预览"

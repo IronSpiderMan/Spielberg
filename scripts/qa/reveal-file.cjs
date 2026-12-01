@@ -70,7 +70,7 @@ const assert = require('node:assert/strict');
         assert(bounds && info && bounds.x + bounds.width <= info.x + info.width + 1, 'Reveal button must fit the info sidebar');
         await page.screenshot({ path: `/tmp/spielberg-reveal-${platform}.png` });
         await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: '资产列表', exact: true }).click();
+        await page.getByRole('button', { name: '返回资产列表', exact: true }).click();
         await page.getByRole('button', { name: '查看无文件资产的资产详情', exact: true }).click();
         assert(await topbar.getByRole('button', { name: label, exact: true }).isDisabled());
       }

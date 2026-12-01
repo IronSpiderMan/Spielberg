@@ -1,20 +1,24 @@
 import type { ReactNode } from "react";
 import { Button } from "@arco-design/web-react";
-import { ArrowLeft, Clapperboard } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 import type { Snapshot } from "./core";
+
+export function pageBackButtonProps(destination?: string) {
+  return {
+    type: "text" as const,
+    className: "page-back-button",
+    title: destination ? `返回${destination}` : undefined,
+    "aria-label": destination ? `返回${destination}` : "返回",
+    children: <span><span aria-hidden="true">←</span> 返回</span>,
+  };
+}
 
 export function PageBackButton({destination, disabled, onClick}: {
   destination?: string;
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const label = destination ? `返回${destination}` : undefined;
-  return (
-    <Button type="default" className="page-back-button" icon={<ArrowLeft size={16}/>}
-      title={label} aria-label={label} disabled={disabled} onClick={onClick}>
-      返回
-    </Button>
-  );
+  return <Button {...pageBackButtonProps(destination)} disabled={disabled} onClick={onClick} />;
 }
 
 /** Shared visual primitives; all values come from the existing project snapshot. */

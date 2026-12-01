@@ -59,7 +59,7 @@ import "./studio-direction.css";
 import "./dialogs.css";
 
 
-import { PageHeading, PageLoading } from "./ui";
+import { PageBackButton, PageHeading, PageLoading } from "./ui";
 import { ImageGeneratorModal } from "./components/ImageGeneratorModal";
 import { agentFloatPreferencesKey, readAgentFloatPreferences } from "./agent-float-preferences";
 import { AgentFloatButton } from "./components/AgentFloatButton";
@@ -446,7 +446,7 @@ function App() {
             />
             </div>
             {sceneImageFlow && <div className="scene-image-workbench">
-              <div className="scene-editor-heading"><div className="scene-editor-heading-title"><Button type="text" onClick={() => setClipImageFlow(null)}>← 返回片段编辑</Button></div></div>
+              <div className="scene-editor-heading"><div className="scene-editor-heading-title"><PageBackButton destination="片段编辑" onClick={() => setClipImageFlow(null)} /></div></div>
               <CreationDesk data={data} reload={refresh} activeTab="images" onTabChange={setStudioTab} editClip={() => {}} renderSequence={() => null}
                 initialPrompt={sceneEditing.scene.script?.[sceneImageFlow.key] || sceneEditing.scene.description}
                 initialRatio={sceneEditing.scene.generation_options?.aspect_ratio || "16:9"}

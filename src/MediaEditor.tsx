@@ -11,6 +11,7 @@ import { ConfirmPopover } from "./components/ConfirmAction";
 import { StudioSlider } from "./components/StudioSlider";
 import { AudioPreviewModal } from "./components/AudioPreviewModal";
 import { VideoPreviewModal } from "./components/VideoPreviewModal";
+import { PageBackButton } from "./ui";
 import "./media-editor.css";
 type Clip = { source?: string; id: string; media_id: number; name: string; path: string; kind: string; duration: number; start: number; end: number; speed: number; volume: number; track?: "audio"; at?: number; detached?: boolean };
 const length = (c: Clip) => (c.end-c.start)/c.speed;
@@ -490,7 +491,7 @@ function EditWorkspace({data,reload,project,back,episodeScope,active:visible=tru
       {actions}
     </>,toolbar) : <header className="me-header">
       <div className="me-header-title">
-        {back && <Button aria-label="返回剪辑项目" disabled={locked||interacting} icon={<ArrowLeft size={16}/>} onClick={leave}/>}
+        {back && <PageBackButton destination="剪辑项目" disabled={locked||interacting} onClick={leave} />}
         <div>
           <h2>{name||project.name}</h2>
           <span role="status" className={`me-save-state${storageError?" is-error":saving?" is-saving":dirty?" is-dirty":""}`}><Check size={12}/>

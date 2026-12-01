@@ -80,7 +80,7 @@ const path = require('node:path');
         }
       }
     };
-    const back = () => page.getByRole('button', {name: '资产列表', exact: true}).click();
+    const back = () => page.getByRole('button', {name: '返回资产列表', exact: true}).click();
     // Existing audio data on non-voice assets must not expose audio controls or counts.
     for (const name of ['未来家', 'person', 'creature', 'object', 'vehicle', 'other', '旧版人物']) {
       const supportsAudio = ['person', 'creature', '旧版人物'].includes(name);

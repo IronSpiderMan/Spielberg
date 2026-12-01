@@ -182,9 +182,6 @@ body {
 .scene-editor-heading {
   margin-bottom: 22px;
 }
-.scene-editor-heading .arco-btn-text {
-  color: #64748b;
-}
 .image-generation-modes button {
   background: #f6f8fc;
   border-color: #d9e1ee;

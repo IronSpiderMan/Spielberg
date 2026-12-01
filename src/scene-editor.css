@@ -9,7 +9,6 @@
 .scene-editor-heading-title { display: flex; align-items: center; gap: 18px; }
 .scene-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .scene-editor-page .scene-editor-heading h1 { margin: 0; font-size: 22px; }
-.scene-editor-page .scene-editor-heading .arco-btn-text { padding: 0; color: var(--ui-muted); }
 .scene-settings-page .scene-editor-content { display: grid; flex: 1 1 auto; height: 0; min-height: 0; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; align-items: stretch; }
 .scene-editor-page .scene-editor-content {
   --scene-results-width: 0px;
