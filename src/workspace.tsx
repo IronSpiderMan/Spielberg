@@ -1,5 +1,6 @@
 import { ReferenceAnnotationModal } from "./components/ReferenceAnnotationModal";
 import { ConfirmPopover, confirmAction } from "./components/ConfirmAction";
+import { SaveStatusIndicator } from "./components/SaveStatusIndicator";
 import { GenerationSelector } from "./components/generation/GenerationSelector";
 import { ImageModelFields, VideoModelFields } from "./components/generation/ModelGenerationFields";
 import { channelsFor, generationChoice, modelImageSize, modelRatio, selectionPayload, useGenerationSelection, validateGeneration, type GenerationSelection } from "./generation-channels";
@@ -1111,7 +1112,10 @@ function EpisodeEditor({
           <PageBackButton destination={backDestination} disabled={editorLocked} onClick={close}/>
           <h1 title={title}>{title || "未命名剧集"}</h1>
         </div>
-        {(view !== "cut" || dirty) && <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>{view === "cut" ? "保存剧集" : "保存"}</Button></Space>}
+        {(view !== "cut" || dirty) && <Space>
+          <SaveStatusIndicator dirty={dirty} />
+          <Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>{view === "cut" ? "保存剧集" : "保存"}</Button>
+        </Space>}
         {view === "cut" && <div className="episode-editor-cut-slot" ref={setCutToolbar}/>}
       </div>
       <div className="episode-editor-navigation" hidden={editingSceneDetail}>

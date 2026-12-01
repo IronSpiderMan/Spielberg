@@ -129,6 +129,9 @@
 .section-title, .page-heading { margin-bottom: 24px; align-items: center; }
 .section-title p, .page-heading p { margin: 6px 0 0; font-size: 13px; color: var(--ui-secondary-text); line-height: 1.7; }
 .helper, .subtle { color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
+.save-status-indicator { position: relative; display: inline-flex; vertical-align: middle; color: var(--ui-success); }
+.save-status-indicator[data-dirty="true"] { color: var(--ui-warning); }
+.save-status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .arco-btn { border-radius: var(--ui-radius-control); font-weight: 500; transition: background-color 180ms, border-color 180ms, color 180ms; }
 .arco-btn.page-back-button { flex: none; padding-inline: 0; }
 .arco-btn.page-back-button:not(.arco-btn-disabled) { color: var(--ui-secondary-text); }

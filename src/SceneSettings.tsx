@@ -2,6 +2,7 @@ import { Button, Form, Input, Message, Modal, Select, Space, Switch, Tag } from 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Bot, ChevronDown, Clapperboard, Film, Play, Save } from "lucide-react";
 import { ConfirmPopover } from "./components/ConfirmAction";
+import { SaveStatusIndicator } from "./components/SaveStatusIndicator";
 import { DescriptionPromptTabs } from "./components/DescriptionPromptTabs";
 import { GenerationSelector } from "./components/generation/GenerationSelector";
 import { ClipReferenceImagePicker } from "./components/generation/ClipReferenceImagePicker";
@@ -295,7 +296,8 @@ export function SceneSettings({ data, episode, scene, clipIds, insertion, reload
       </div>
       <Space>
         {onOpenAgent && <Button icon={<Bot size={16}/>} disabled={locked} aria-haspopup="dialog" onClick={event => onOpenAgent(event.currentTarget)}>打开 Agent</Button>}
-        <Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag>{saveButton}
+        <SaveStatusIndicator dirty={dirty} />
+        {saveButton}
       </Space>
     </div>
     <div className="scene-editor-content">
