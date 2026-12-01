@@ -86,6 +86,7 @@ import { confirmDiscard,useEditGuard } from "./edit-guard";
 import { resolvePrompt, resolveH3Prompt } from "./resolve-prompt";
 import { type Storyboard } from "./StoryboardEditor";
 import { GenerationPreviewPanel, SceneSettings, type SceneInsertion } from "./SceneSettings";
+import { DescriptionPromptTabs } from "./components/DescriptionPromptTabs";
 import { ClipCreationDialog, EpisodeOrderControls, placementActions } from "./components/EpisodeOrderControls";
 import { SceneMergeDialog } from "./SceneMergeDialog";
 import ScreenplayManager, { type ScreenplayEditorHandle } from "./ScreenplayManager";
@@ -1830,6 +1831,11 @@ export function ClipEditor({
   </Menu>}>
     <Button type="text" size="mini" icon={<WandSparkles size={14}/>} disabled={optimizationDisabled} aria-label={optimizingPrompt?"正在优化…":"优化描述"} aria-haspopup="menu" aria-expanded={optimizationMenuOpen && !optimizationDisabled}>{optimizingPrompt?"正在优化…":"优化描述"}</Button>
   </Dropdown>;
+  const textInputProps = {
+    roles: data.assets, data, prompts: data.prompts, templates: [...PROMPT_TEMPLATES, ...data.prompts],
+    disabled: optimizingPrompt || pastingImages || savingClip || videoGenerating || persistedVideoGenerating,
+    onPasteImages: (files: File[]) => void pasteReferenceImages(files),
+  };
   return (
     <section className={`scene-editor-page${videoVersionsOpen ? " has-video-versions" : ""}`} onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && event.currentTarget.contains(event.target as Node)) {
@@ -1870,18 +1876,18 @@ export function ClipEditor({
         <div className="scene-composer">
           <div className="scene-form-card">
             <Form layout="vertical">
-              <Form.Item className="scene-title-field" label="片段标题">
+              <Form.Item label="片段标题">
                 <Input aria-label="片段标题" value={title} onChange={setTitle} />
               </Form.Item>
-              <Form.Item label={<span className="scene-description-label">
-                <span className="scene-description-heading"><span>片段描述</span><span className="scene-description-hint" role="status">{pastingImages ? "正在上传粘贴的图片…" : "可在此粘贴图片，自动添加到全能参考（最多 9 张）"}</span></span>
-                {optimizationMenu}
-              </span>}>
-                <PromptInput ariaLabel="片段描述" value={description} onChange={setDescription} roles={data.assets} data={data} prompts={data.prompts} templates={[...PROMPT_TEMPLATES,...data.prompts]} disabled={optimizingPrompt || pastingImages || savingClip || videoGenerating || persistedVideoGenerating} onPasteImages={files => void pasteReferenceImages(files)} placeholder="描述镜头、人物动作、台词与画面情绪… 输入 @template 选择模板，或引用资产、片段素材与 Prompt" />
-              </Form.Item>
-              <Form.Item className="scene-prompt-field" label={<span className="scene-description-heading"><span>视频 Prompt</span><span className="scene-description-hint">优化描述的结果会填入此栏，保留手工描述。留空时使用片段描述生成视频。</span></span>}>
-                <PromptInput ariaLabel="视频 Prompt" value={prompt} onChange={setPrompt} roles={data.assets} data={data} prompts={data.prompts} templates={[...PROMPT_TEMPLATES,...data.prompts]} disabled={optimizingPrompt || pastingImages || savingClip || videoGenerating || persistedVideoGenerating} onPasteImages={files => void pasteReferenceImages(files)} placeholder="实际用于生成视频的提示词；留空时使用片段描述" />
-              </Form.Item>
+              <DescriptionPromptTabs promptLabel="视频 Prompt" action={optimizationMenu}
+                description={<PromptInput {...textInputProps} ariaLabel="片段描述" value={description} onChange={setDescription}
+                  placeholder="描述镜头、人物动作、台词与画面情绪… 输入 @template 选择模板，或引用资产、片段素材与 Prompt" />}
+                prompt={<>
+                  <PromptInput {...textInputProps} ariaLabel="视频 Prompt" value={prompt} onChange={setPrompt}
+                    placeholder="实际用于生成视频的提示词" />
+                  <p className="helper description-prompt-help">优化描述的结果会填入此栏。留空时使用片段描述生成视频。</p>
+                </>} />
+              <p className="helper description-prompt-help" role="status">{pastingImages ? "正在上传粘贴的图片…" : "可在此粘贴图片，自动添加到全能参考（最多 9 张）"}</p>
             </Form>
           </div>
           <div className="scene-visuals" role="region" aria-label="片段素材与参数">

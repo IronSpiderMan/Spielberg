@@ -660,6 +660,7 @@ c.execute('UPDATE agent_sessions SET messages=? WHERE id=?',(json.dumps(messages
    return created[0];
   };
   const clipEditor=page.locator('.scene-editor-page');
+  await clipEditor.getByRole('tab',{name:'视频 Prompt',exact:true}).click();
   const firstEditorSession=await openEditorAgent('片段 · 进站');
   await clipEditor.getByRole('textbox',{name:'视频 Prompt',exact:true}).waitFor();
   const contentBox=await page.locator('#workspace-content').boundingBox();
@@ -682,10 +683,11 @@ c.execute('UPDATE agent_sessions SET messages=? WHERE id=?',(json.dumps(messages
   assert.equal(updatedClip.description,'旅人走进车站。');
   const unchangedClip=await api(`${scope}/clips/${clip.id}`,undefined,'GET');
   assert.equal(unchangedClip.prompt,'');
-  await page.waitForFunction(expected=>document.querySelectorAll('.scene-editor-page textarea')[1]?.value===expected,updatedClip.prompt);
+  await page.waitForFunction(expected=>document.querySelector('.scene-editor-page textarea[aria-label="视频 Prompt"]')?.value===expected,updatedClip.prompt);
   await page.screenshot({path:path.join(screenshots,'editor-agent.png'),animations:'disabled'});
   await editorAgent.getByRole('button',{name:'关闭 Agent 面板',exact:true}).click();
   await page.locator('.scene-editor-heading').getByRole('button',{name:'← 返回',exact:true}).click();
+  await page.locator('.scene-settings-page').getByRole('tab',{name:'对照',exact:true}).click();
   const sceneDescription=page.getByRole('textbox',{name:'场景描述',exact:true});
   await sceneDescription.fill('还未保存的场景描述');
   const sceneSession=await openEditorAgent(`场景 · ${scene.title}`);

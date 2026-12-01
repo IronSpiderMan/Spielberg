@@ -22,36 +22,21 @@
   transition: grid-template-columns 180ms ease, grid-template-rows 180ms ease;
 }
 .scene-editor-page.has-video-versions .scene-editor-content { --scene-results-width: clamp(340px, 32%, 440px); --scene-results-height: min(40%, 340px); }
-.scene-editor-page .scene-composer { container: clip-composer / inline-size; }
 .scene-composer { min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px; background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 12px; }
 :is(.scene-editor-page, .scene-settings-page) .scene-form-card { padding: 0; margin: 0; border: 0; background: transparent; }
 :is(.scene-editor-page, .scene-settings-page) .scene-form-card .arco-form { display: block; }
 :is(.scene-editor-page, .scene-settings-page) .scene-form-card .arco-form-item { margin-bottom: 20px; }
 :is(.scene-editor-page, .scene-settings-page) .arco-form-item-label { padding-bottom: 8px; }
 :is(.scene-editor-page, .scene-settings-page) .scene-form-card .arco-form-item-label > label { display: block; width: 100%; font-weight: 500; color: var(--ui-text); }
-.scene-editor-page .scene-description-label { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 24px; }
-.scene-description-heading { display: flex; align-items: baseline; gap: 4px 12px; min-width: 0; flex-wrap: wrap; }
-.scene-description-heading > span:first-child { flex-shrink: 0; }
-.scene-description-hint { color: var(--ui-muted); font-size: 11px; font-weight: 400; line-height: 1.6; }
-.scene-editor-page .scene-description-label .arco-btn { flex-shrink: 0; color: var(--ui-muted); padding: 0 2px; }
-:is(.scene-editor-page, .scene-settings-page) .scene-form-card textarea { max-height: 240px; overflow-y: auto !important; background: var(--ui-surface); line-height: 1.7; padding: 10px 12px; }
-.scene-editor-page .scene-prompt-field textarea { min-height: clamp(200px, 28vh, 300px); max-height: min(560px, 65vh); }
-@container clip-composer (min-width: 860px) {
-  .scene-editor-page .scene-form-card > .arco-form {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 18px 20px;
-  }
-  .scene-editor-page .scene-form-card .arco-form-item { min-width: 0; margin-bottom: 0; }
-  .scene-editor-page .scene-title-field { grid-column: 1 / -1; }
-  .scene-editor-page .scene-form-card .prompt-editor textarea { min-height: clamp(168px, 24vh, 250px); max-height: min(560px, 65vh); }
-}
-@container clip-composer (860px <= width < 1160px) {
-  .scene-editor-page .scene-form-card :is(.scene-description-heading, .scene-description-label) { min-height: 40px; align-content: center; }
-}
-:is(.scene-editor-page, .scene-settings-page) .scene-form-card .prompt-editor textarea { background: transparent; line-height: 1.8; color: transparent !important; -webkit-text-fill-color: transparent !important; }
-:is(.scene-editor-page, .scene-settings-page) .scene-form-card .prompt-backdrop { color: var(--ui-text); }
-:is(.scene-editor-page, .scene-settings-page) .scene-form-card .arco-textarea-wrapper { max-height: 120px; overflow-y: auto; border-color: var(--ui-border); }
+.description-prompt-tabs { --editor-text-height: 128px; min-width: 0; }
+.scene-editor-page .description-prompt-tabs { --editor-text-height: clamp(168px, 24vh, 250px); }
+.description-prompt-tabs .arco-tabs-content { padding-top: 12px; }
+.description-prompt-tabs .arco-tabs-header-extra .arco-btn { color: var(--ui-muted); padding: 0 4px; }
+.description-prompt-tabs textarea { min-height: var(--editor-text-height); max-height: min(560px, 65vh); resize: vertical; }
+.description-prompt-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.description-prompt-comparison > div { min-width: 0; }
+.description-prompt-label { margin-bottom: 6px; color: var(--ui-secondary-text); font-size: 12px; font-weight: 500; }
+.description-prompt-help { margin: 6px 0 12px; }
 .scene-visuals { margin-top: 16px; }
 .scene-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .scene-editor-page .scene-section-heading h2 { margin: 0; font-size: 13px; font-weight: 600; }

@@ -2,6 +2,7 @@ import { Button, Form, Input, Message, Modal, Select, Space, Switch, Tag } from 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, ChevronDown, Clapperboard, Film, Play, Save } from "lucide-react";
 import { ConfirmPopover } from "./components/ConfirmAction";
+import { DescriptionPromptTabs } from "./components/DescriptionPromptTabs";
 import { GenerationSelector } from "./components/generation/GenerationSelector";
 import { ClipReferenceImagePicker } from "./components/generation/ClipReferenceImagePicker";
 import { ReferenceMediaPicker } from "./components/generation/ReferenceMediaPicker";
@@ -190,15 +191,17 @@ export function SceneSettings({ data, episode, scene, clipIds, insertion, reload
   const form = <>
     <Form layout="vertical" disabled={locked}>
       <Form.Item label="场景名称" required><Input aria-label="场景名称" value={title} onChange={value => edit("title", value)} /></Form.Item>
-      <Form.Item label="场景描述"><Input.TextArea aria-label="场景描述" rows={4} value={description} onChange={value => { edit("description", value); setPreview(undefined); }} /></Form.Item>
       {!!clipIds?.length && <>
         <p className="helper">纳入 {clipIds.length} 个片段 · {clips.map(clip => clip.title).join(" → ")}</p>
         <p className="helper">片段将继承下方设定。原场景的片段全部移出后，将移除该场景的共享设定和场景视频关联。</p>
       </>}
-      <Form.Item label="共享 Prompt" extra="场景描述和共享 Prompt 为片段提供通用背景。生成时会与片段自己的 Prompt 合用。">
-        <PromptInput ariaLabel="共享 Prompt" value={prompt} onChange={value => { edit("prompt", value); setPreview(undefined); }} roles={data.assets} data={data}
-          prompts={data.prompts} disabled={locked} placeholder="描述时间地点、画面风格、人物音色、环境声和开场站位，使用 @ 引用资产或提示词" />
-      </Form.Item>
+      <DescriptionPromptTabs promptLabel="共享 Prompt"
+        description={<Input.TextArea aria-label="场景描述" rows={4} value={description} disabled={locked}
+          onChange={value => { edit("description", value); setPreview(undefined); }} />}
+        prompt={<PromptInput ariaLabel="共享 Prompt" value={prompt} onChange={value => { edit("prompt", value); setPreview(undefined); }}
+          roles={data.assets} data={data} prompts={data.prompts} disabled={locked}
+          placeholder="描述时间地点、画面风格、人物音色、环境声和开场站位，使用 @ 引用资产或提示词" />} />
+      <p className="helper description-prompt-help">场景描述和共享 Prompt 为片段提供通用背景。生成时会与片段自己的 Prompt 合用。</p>
       <ClipReferenceImagePicker data={data} label="共享参考图" value={imageIds} reload={reload}
         disabled={!!busy || uploadingMedia} onUploading={setUploadingImages}
         onChange={update => { edit("imageIds", update); setPreview(undefined); }} />

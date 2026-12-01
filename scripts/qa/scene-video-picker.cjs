@@ -77,6 +77,7 @@ const { spawnSync } = require('node:child_process');
     const closeVersions = versions.getByRole('button', { name: '收起视频版本', exact: true });
     const description = editor.getByRole('textbox', { name: '片段描述', exact: true });
     const prompt = editor.getByRole('textbox', { name: '视频 Prompt', exact: true });
+    const textTab = name => editor.getByRole('tab', { name, exact: true });
     await versionsToggle.waitFor();
     const panelId = await versionsToggle.getAttribute('aria-controls');
     assert(panelId, 'The toggle identifies its panel');
@@ -89,10 +90,16 @@ const { spawnSync } = require('node:child_process');
     }, { panelId, narrow });
 
     assert.equal(await versionsToggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(await editor.getByRole('button', { name: '对照写作', exact: true }).count(), 0);
     await versions.waitFor({ state: 'hidden' });
     await versionsToggle.getByText('2', { exact: true }).waitFor();
     const collapsedComposer = await composer.boundingBox();
+    assert.equal(await description.isVisible(), true);
+    assert.equal(await prompt.isVisible(), false);
+    await textTab('视频 Prompt').click();
+    assert.equal(await description.isVisible(), false);
+    await prompt.fill('片段视频 Prompt 草稿');
+    await textTab('对照').click();
+    assert.equal(await prompt.inputValue(), '片段视频 Prompt 草稿');
     const closedDescription = await description.boundingBox();
     const closedPrompt = await prompt.boundingBox();
     assert(closedPrompt.x >= closedDescription.x + closedDescription.width && Math.abs(closedPrompt.y - closedDescription.y) < 2,
@@ -114,6 +121,9 @@ const { spawnSync } = require('node:child_process');
     await page.waitForFunction(id => document.activeElement?.getAttribute('aria-controls') === id, panelId);
     assert.equal(await versionsToggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await description.inputValue(), draftDescription, 'Closing versions preserves edits');
+    await textTab('描述').click();
+    assert.equal(await description.inputValue(), draftDescription);
+    assert.equal(await prompt.isVisible(), false);
 
     const open = () => page.getByRole('button', { name: '选择已有视频', exact: true }).click();
     const modal = page.locator('.scene-video-picker:visible');
