@@ -506,8 +506,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.scene-settings-page-title { display: flex; align-items: center; gap: 12px; }
-.scene-settings-page-heading h2 { margin: 0; font-size: 18px; }
+.scene-settings-page-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.scene-settings-page-heading h2 { min-width: 0; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .scene-settings-page .scene-workspace-detail { scrollbar-gutter: stable; }
 .scene-settings-page .scene-one-take { margin-top: 20px; }
 .scene-settings-page .scene-multi-reference, .scene-settings-modal .scene-multi-reference { margin-top: 0; }

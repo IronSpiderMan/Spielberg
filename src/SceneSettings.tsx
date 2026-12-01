@@ -1,5 +1,5 @@
 import { Button, Form, Input, Message, Modal, Select, Space, Switch, Tag } from "@arco-design/web-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Bot, ChevronDown, Clapperboard, Film, Play, Save } from "lucide-react";
 import { ConfirmPopover } from "./components/ConfirmAction";
 import { DescriptionPromptTabs } from "./components/DescriptionPromptTabs";
@@ -59,7 +59,7 @@ function sceneEditorFields(scene: Scene | undefined, defaultTitle: string) {
   };
 }
 
-export function SceneSettings({ data, episode, scene, clipIds, insertion, reload, close, onSaved, onStatus, backButton, renderClips, onOpenAgent }: {
+export function SceneSettings({ data, episode, scene, clipIds, insertion, reload, close, onSaved, onStatus, backButton, titleRef, renderClips, onOpenAgent }: {
   data: Snapshot;
   episode: Episode;
   scene?: Scene;
@@ -69,6 +69,7 @@ export function SceneSettings({ data, episode, scene, clipIds, insertion, reload
   close?: () => void;
   onStatus?: (dirty: boolean, busy: boolean) => void;
   backButton?: ReactNode;
+  titleRef?: Ref<HTMLHeadingElement>;
   onOpenAgent?: (trigger: EventTarget | null) => void;
   renderClips?: (afterSave: (action: () => void) => void, busy: boolean) => ReactNode;
   onSaved?: (scene: Scene) => void;
@@ -288,7 +289,10 @@ export function SceneSettings({ data, episode, scene, clipIds, insertion, reload
   </>;
   if (renderClips) return <section className="scene-settings-page">
     <div className="scene-settings-page-heading">
-      <div className="scene-settings-page-title">{backButton}<h2>编辑场景</h2></div>
+      <div className="scene-settings-page-title">
+        {backButton}
+        <h2 tabIndex={-1} ref={titleRef}>{episode.title || "未命名剧集"} / {title.trim() || saved.title}</h2>
+      </div>
       <Space>
         {onOpenAgent && <Button icon={<Bot size={16}/>} disabled={locked} aria-haspopup="dialog" onClick={event => onOpenAgent(event.currentTarget)}>打开 Agent</Button>}
         <Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag>{saveButton}

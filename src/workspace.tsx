@@ -1030,10 +1030,10 @@ function EpisodeEditor({
       <section className="episode-scene-group" key={focusedScene.id}>
         <div className="episode-scene-group-heading">
           <div className="episode-scene-group-summary">
-            <div className="episode-scene-group-title">
+            {selecting && <div className="episode-scene-group-title">
               <span className="episode-scene-index" aria-hidden="true">{String(focusedRow.index + 1).padStart(2, "0")}</span>
               <h3 tabIndex={-1} ref={sceneTitleRef}>{focusedScene.title}</h3>
-            </div>
+            </div>}
             <div className="episode-scene-group-meta">
               {focusedScene.generation_mode === "one_take"
                 ? <span>{focusedScene.video_media_id ? "主视频已选" : focusedScene.videos?.length ? "待选主视频" : "待生成视频"}</span>
@@ -1234,7 +1234,7 @@ function EpisodeEditor({
         </>}
         {showingDetail && currentEpisode && focusedScene && (selecting ? renderSceneClips() : <SceneSettings
           key={focusedScene.id} data={data} episode={currentEpisode} scene={focusedScene} reload={reload}
-          onStatus={onSceneStatus} backButton={sceneBackButton} renderClips={renderSceneClips} onOpenAgent={onOpenAgent} />)}
+          onStatus={onSceneStatus} backButton={sceneBackButton} titleRef={sceneTitleRef} renderClips={renderSceneClips} onOpenAgent={onOpenAgent} />)}
       </div>
       {currentEpisode && editingScene && <SceneSettings
         key={typeof editingScene === "object" ? "insert" : editingScene} data={data} episode={currentEpisode} reload={reload}
