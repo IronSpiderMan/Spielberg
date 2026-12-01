@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Input, Message } from "@arco-design/web-react";
-import { BookOpen, Bot, Check, FileText, GitBranch, Plus, Save, Settings2, Trash2, Upload } from "lucide-react";
+import { BookOpen, Bot, Check, Download, FileText, GitBranch, Plus, Save, Settings2, Trash2, Upload } from "lucide-react";
 import { post, type Project, type ProjectDocument } from "./core";
 import { useEditGuard } from "./edit-guard";
 import { localId } from "./id";
@@ -123,7 +123,9 @@ export default function ProjectConfig({ project, reload }: { project: Project; r
           <div className="project-config-name"><label htmlFor="project-config-name">项目名称 <span>*</span></label><Input id="project-config-name" aria-label="项目名称" disabled={disabled} value={draft.name} maxLength={100} showWordLimit onChange={name => setDraft(value => ({ ...value, name }))} placeholder="为你的故事起个名字" /></div>
           <div className="project-config-summary" aria-label="项目资料概览"><button type="button" onClick={() => setSection("timelines")}><strong>{draft.timelines.length}</strong><span>时间线</span></button><div><strong>{eventCount}</strong><span>故事事件</span></div><button type="button" onClick={() => setSection("documents")}><strong>{draft.documents.length}</strong><span>项目文档</span></button></div>
         </div>
-        <div className="project-config-section-heading"><div><h2><BookOpen size={18} />故事大纲</h2><p>记录故事背景、主线、关键转折与结局，让创作始终围绕同一个方向。</p></div><span className="project-config-word-count">{draft.outline.replace(/\s/g, "").length} 字</span></div>
+        <div className="project-config-section-heading">
+          <h2><BookOpen size={18} />故事大纲</h2>
+        </div>
         <Input.TextArea className="project-config-writing" aria-label="项目大纲" disabled={disabled} value={draft.outline} onChange={outline => setDraft(value => ({ ...value, outline }))} placeholder={"故事从哪里开始？\n\n主角想要什么，又将面对什么？\n\n写下主线、关键转折与结局……"} />
       </section>
       <section className="project-config-panel project-config-timelines" role="tabpanel" id="project-config-panel-timelines" aria-labelledby="project-config-tab-timelines" hidden={section !== "timelines"}>
@@ -135,8 +137,12 @@ export default function ProjectConfig({ project, reload }: { project: Project; r
         {current ? <div className="project-document-layout">
           <nav aria-label="项目文档列表">{draft.documents.map(doc => <button type="button" key={doc.id} aria-pressed={current.id === doc.id} onClick={() => setSelected(doc.id)}><FileText size={16} /><span>{doc.title || "未命名文档"}</span></button>)}</nav>
           <div className="project-document-editor">
-            <div className="project-document-title"><Input aria-label="文档标题" disabled={disabled} value={current.title} onChange={title => updateDoc({ title })} placeholder="文档标题" /><ConfirmPopover title="删除这份项目文档？" content={`「${current.title || "未命名文档"}」将从项目文档中移除，保存配置后生效。`} okText="删除文档" onOk={() => { if (disabled) return; setDraft(value => ({ ...value, documents: value.documents.filter(doc => doc.id !== current.id) })); setSelected(null); }}><Button type="text" status="danger" icon={<Trash2 size={16} />} aria-label="删除文档" disabled={disabled} /></ConfirmPopover></div>
-            <div className="screenplay-workspace"><div className="screenplay-editor"><MarkdownEditor key={current.id} value={current.content} onChange={content => updateDoc({ content })} disabled={disabled} onExport={exportDoc} label="文档正文" /></div></div>
+            <div className="project-document-title">
+              <Input aria-label="文档标题" disabled={disabled} value={current.title} onChange={title => updateDoc({ title })} placeholder="文档标题" />
+              <Button icon={<Download size={15} />} aria-label="导出 Markdown" onClick={exportDoc}>导出</Button>
+              <ConfirmPopover title="删除这份项目文档？" content={`「${current.title || "未命名文档"}」将从项目文档中移除，保存配置后生效。`} okText="删除文档" onOk={() => { if (disabled) return; setDraft(value => ({ ...value, documents: value.documents.filter(doc => doc.id !== current.id) })); setSelected(null); }}><Button type="text" status="danger" icon={<Trash2 size={16} />} aria-label="删除文档" disabled={disabled} /></ConfirmPopover>
+            </div>
+            <div className="screenplay-workspace"><div className="screenplay-editor"><MarkdownEditor key={current.id} value={current.content} onChange={content => updateDoc({ content })} disabled={disabled} label="文档正文" /></div></div>
           </div>
         </div> : <div className="project-config-empty"><span><FileText size={28} /></span><h3>给故事一个资料库</h3><p>从一份世界观设定、人物小传或创作笔记开始。</p><Button disabled={disabled} icon={<Plus size={15} />} onClick={() => addDoc()}>创建第一份文档</Button></div>}
       </section>

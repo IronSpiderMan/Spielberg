@@ -149,7 +149,7 @@ const ScreenplayManager = forwardRef<ScreenplayEditorHandle, Props>(function Scr
             </tr>)}
           </tbody></table>}{!csvError && !shots.length && <Empty description="添加镜头，开始编写分镜头剧本" />}</div>
           <footer className="screenplay-footer"><span>共 {shots.length} 个镜头 · {shots.filter(shot => shot.media.some(reference => resolveShotImage(reference, mediaCatalog)?.media)).length} 个已关联图片</span><span>输入 @ 搜索图片，点击引用预览</span></footer>
-        </> : <MarkdownEditor value={draft.content} onChange={content => editContent("markdown", content)} disabled={busy} mentions={mentions} screenplay template={template} label="Markdown 剧本内容" previewLabel="剧本实时预览" placeholder="输入剧本，使用 @ 引用资产、片段或提示词…" />}
+        </> : <MarkdownEditor value={draft.content} onChange={content => editContent("markdown", content)} disabled={busy} mentions={mentions} template={template} label="Markdown 剧本内容" previewLabel="剧本实时预览" placeholder="输入剧本，使用 @ 引用资产、片段或提示词…" />}
     </div></div>
   </section>;
 });

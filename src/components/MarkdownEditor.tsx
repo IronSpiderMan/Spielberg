@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef } from "react";
-import { Button, Space } from "@arco-design/web-react";
-import { Download, FileText } from "lucide-react";
+import { Button } from "@arco-design/web-react";
+import { FileText } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ScreenplayInput } from "./ScreenplayInput";
@@ -14,32 +14,16 @@ const Preview = memo(function Preview({ content }: { content: string }) {
 const noMentions: PromptMention[] = [];
 type Props = {
   value: string; onChange: (value: string) => void; disabled?: boolean;
-  mentions?: PromptMention[]; screenplay?: boolean; template?: string;
-  onExport?: () => void; label?: string; previewLabel?: string; placeholder?: string;
+  mentions?: PromptMention[]; template?: string;
+  label?: string; previewLabel?: string; placeholder?: string;
 };
 
 /** Shared Markdown writing surface for episode scripts and project documents. */
-export function MarkdownEditor({ value, onChange, disabled = false, mentions = noMentions, screenplay = false,
-  template, onExport, label = "Markdown 文档内容", previewLabel = "文档实时预览", placeholder = "在这里编写 Markdown 文档…" }: Props) {
+export function MarkdownEditor({ value, onChange, disabled = false, mentions = noMentions,
+  template, label = "Markdown 文档内容", previewLabel = "文档实时预览", placeholder = "在这里编写 Markdown 文档…" }: Props) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const stats = useMemo(() => ({ characters: value.replace(/\s/g, "").length, lines: value.split("\n").length }), [value]);
-  const insert = (prefix: string, suffix = "", fallback = "文字") => {
-    if (!editor.current || disabled) return;
-    const { selectionStart: start, selectionEnd: end } = editor.current;
-    const text = value.slice(start, end) || fallback;
-    onChange(value.slice(0, start) + prefix + text + suffix + value.slice(end));
-    requestAnimationFrame(() => { editor.current?.focus(); editor.current?.setSelectionRange(start + prefix.length, start + prefix.length + text.length); });
-  };
   return <>
-    {!screenplay && <div className="screenplay-formatbar">
-      <Space size={4} wrap>
-        <Button size="small" disabled={disabled} title="插入标题" onClick={() => insert("\n## ", "\n", "章节标题")}>标题</Button>
-        <Button size="small" disabled={disabled} title="加粗文字" onClick={() => insert("**", "**", "文字")}>粗体</Button>
-        <Button size="small" disabled={disabled} title="插入引用" onClick={() => insert("\n> ", "\n", "引用内容")}>引用</Button>
-        <Button size="small" disabled={disabled} onClick={() => insert("\n- ", "\n", "列表内容")}>列表</Button>
-      </Space>
-      {onExport && <Button icon={<Download size={15} />} aria-label="导出 Markdown" onClick={onExport}>导出</Button>}
-    </div>}
     <div className="screenplay-panels"><div className="screenplay-source"><div className="screenplay-panel-label">编辑</div>
       <ScreenplayInput inputRef={editor} value={value} disabled={disabled} mentions={mentions} onChange={onChange} label={label} placeholder={placeholder} />
     </div><div className="screenplay-preview"><div className="screenplay-panel-label">预览</div><article className="screenplay-markdown" aria-label={previewLabel}>

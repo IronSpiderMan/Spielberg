@@ -33,7 +33,6 @@
 .project-config-section-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; color: var(--ui-text); }
 .project-config-section-heading h2 svg { color: var(--ui-primary); }
 .project-config-section-heading p { margin: 8px 0 0; color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
-.project-config-word-count { flex: none; font-size: 11px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
 .project-config-page .project-config-writing { display: flex; flex: 1; min-height: 200px; border-radius: 8px; background: var(--ui-bg); }
 .project-config-page .project-config-writing textarea { height: 100%; min-height: 200px; padding: 18px 20px; resize: none; color: var(--ui-text); font-size: 14px; line-height: 1.95; overflow: auto; overscroll-behavior: contain; }
 .project-config-section-heading code { padding: 3px 6px; background: var(--ui-subtle); border: 1px solid var(--ui-border); border-radius: 5px; font-size: 11px; font-weight: 400; color: var(--ui-muted); }
@@ -89,8 +88,6 @@
   .project-config-section-heading { align-items: flex-start; flex-wrap: wrap; gap: 12px; }
   .project-config-section-heading p { margin-top: 6px; }
   .project-config-actions { justify-content: flex-start; }
-  .project-config-general .project-config-section-heading { flex-wrap: nowrap; }
-  .project-config-word-count { padding-top: 3px; }
   .project-config-page .project-config-writing { flex: none; min-height: 330px; }
   .project-config-page .project-config-writing textarea { min-height: 330px; padding: 14px; font-size: 13px; }
   .project-document-layout { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: none; }
