@@ -111,7 +111,7 @@ export function VideoStudio({ data, reload }: { data: Snapshot; reload: () => vo
         { value: "t2v", label: "文生视频" }, { value: "fl2v", label: cap?.last_frame ? "首尾帧" : "首帧生视频" }, { value: "i2v", label: cap?.max_videos ? "全能参考" : "图片参考" },
       ].filter(item=>!cap || cap.modes.includes(item.value === "i2v"?"ref2v":item.value))} />
       <Form layout="vertical" disabled={disabled}>
-        <Form.Item label="视频描述" required>
+        <Form.Item>
           <PromptInput value={prompt} onChange={setPrompt} roles={data.assets} data={mode === "i2v" ? data : undefined} prompts={prompts} templates={[...PROMPT_TEMPLATES, ...data.prompts]} placeholder="描述画面、动作和镜头运动，输入 @ 引用资产或提示词" disabled={disabled} onOptimize={optimize} optimizing={optimizing} onPasteImages={files => void importImages(files)} />
           <p className="helper">{uploading ? "正在上传图片…" : "可粘贴图片作为参考，生成的视频会自动存入素材库"}</p>
         </Form.Item>
