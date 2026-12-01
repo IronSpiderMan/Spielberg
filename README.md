@@ -372,7 +372,7 @@ Private
 
 ### ASR 语音识别
 
-在工作室设置的「语音识别」中配置 OpenAI 或 Qwen Token Plan 渠道与默认模型，然后在工作台「语音识别」选择素材库音频进行转写。结果可编辑、下载为 TXT，任务记录保留转写结果；Agent 也可通过 `generations/asr` 调用，参数为 `media_id`，可选 `channel_id`、`model`、`language`。
+在工作室设置的「语音识别」中配置 OpenAI 或 Qwen Token Plan 渠道与默认模型。Agent 可通过 `generations/asr` 转写素材库音频，参数为 `media_id`，可选 `channel_id`、`model`、`language`。任务记录保留转写结果。
 
 - OpenAI：预置 `gpt-4o-mini-transcribe`、`gpt-4o-transcribe`、`whisper-1`，使用 `/v1/audio/transcriptions` 文件上传接口，支持自定义兼容模型与地址。
 - Qwen Token Plan：`qwen-audio-3.0-asr-flash`，使用 DashScope 接口与 `sk-sp-` 专属 Key，单次音频不超过 5 分钟。

@@ -9,7 +9,6 @@ import { GenerationModeTabs, MediaSizeFields } from "./components/generation/Gen
 import { ReferenceImagePicker } from "./components/generation/ReferenceImagePicker";
 import { useImageUpload } from "./hooks/useImageUpload";
 import { usePromptOptimization } from "./hooks/usePromptOptimization";
-import { AsrStudio } from "./AsrStudio";
 import { TtsStudio } from "./TtsStudio";
 import { VideoStudio } from "./VideoStudio";
 import { Button,Empty,Form,Input,Message,Select,Space,Tabs,Tag } from "@arco-design/web-react";
@@ -32,7 +31,28 @@ export function CreationDesk({data,reload,renderSequence,activeTab,onTabChange,i
   useEffect(()=>{if(activeTab==="sequence")setSequenceVisited(true);},[activeTab]);
   // Keep the current workbench visible until the requested lazy tab is ready.
   const changeTab=(tab:string)=>startTransition(()=>onTabChange(tab));
-  return <section className={`creation-desk${(activeTab==="images"||activeTab==="videos"||activeTab==="tts"||activeTab==="asr")?" images-active":activeTab==="sequence"?" sequence-active":""}`}><div className="section-title page-actions"><div className="page-intro"><h1>工作台</h1><p>从画面构思，到镜头成片。</p></div></div><Tabs activeTab={activeTab} onChange={changeTab} destroyOnHide={false}><Tabs.TabPane key="images" title="图片生成"><ImageStudio key={imageSource?.id||"default"} data={data} reload={reload} source={imageSource} onUse={onImageUse} initialPrompt={initialPrompt} initialRatio={initialRatio}/></Tabs.TabPane><Tabs.TabPane key="videos" title="视频生成"><VideoStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="tts" title="语音合成"><TtsStudio key={data.project.id} data={data} reload={reload}/></Tabs.TabPane><Tabs.TabPane key="asr" title="语音识别"><AsrStudio key={data.project.id} data={data}/></Tabs.TabPane><Tabs.TabPane key="sequence" title="剧集编排">{(activeTab==="sequence"||sequenceVisited)&&renderSequence()}</Tabs.TabPane></Tabs></section>;
+  const layoutClass = activeTab === "sequence" ? "sequence-active" : "images-active";
+  return (
+    <section className={`creation-desk ${layoutClass}`}>
+      <div className="section-title page-actions">
+        <div className="page-intro"><h1>工作台</h1><p>从画面构思，到镜头成片。</p></div>
+      </div>
+      <Tabs activeTab={activeTab} onChange={changeTab} destroyOnHide={false}>
+        <Tabs.TabPane key="images" title="图片生成">
+          <ImageStudio key={imageSource?.id || "default"} data={data} reload={reload} source={imageSource} onUse={onImageUse} initialPrompt={initialPrompt} initialRatio={initialRatio}/>
+        </Tabs.TabPane>
+        <Tabs.TabPane key="videos" title="视频生成">
+          <VideoStudio key={data.project.id} data={data} reload={reload}/>
+        </Tabs.TabPane>
+        <Tabs.TabPane key="tts" title="语音合成">
+          <TtsStudio key={data.project.id} data={data} reload={reload}/>
+        </Tabs.TabPane>
+        <Tabs.TabPane key="sequence" title="剧集编排">
+          {(activeTab === "sequence" || sequenceVisited) && renderSequence()}
+        </Tabs.TabPane>
+      </Tabs>
+    </section>
+  );
 }
 function MaskPainter({source,value,onChange}:{source:Media;value?:string;onChange:(value:string|undefined)=>void}) {
   const canvas=useRef<HTMLCanvasElement>(null),maskCanvas=useRef<HTMLCanvasElement>(null),drawing=useRef(false),origin=useRef<{x:number;y:number}>({x:0,y:0}),points=useRef<{x:number;y:number}[]>([]),[loaded,setLoaded]=useState(false),[tool,setTool]=useState<"rect"|"circle"|"free">("rect");
