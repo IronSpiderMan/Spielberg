@@ -97,7 +97,7 @@
 .episode-editor-page > .episode-editor-toolbar.is-cut { flex-wrap: wrap; gap: 8px 16px; }
 .episode-editor-heading { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .episode-editor-page .episode-editor-heading h1 { margin: 0; font-size: 19px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.episode-editor-heading > .arco-btn, .episode-editor-toolbar > .arco-btn { flex: none; }
+.episode-editor-toolbar > .arco-btn { flex: none; }
 .episode-editor-cut-slot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: 100%; margin-left: auto; }
 .episode-editor-cut-slot:empty { display: none; }
 .episode-editor-cut-slot > :is(.arco-input-wrapper, .arco-input) { width: 160px; max-width: 100%; }
@@ -139,7 +139,6 @@
   .episode-editor-page .episode-editor-heading h1 { font-size: 16px; }
   .episode-editor-heading { gap: 8px; }
   .episode-editor-toolbar.is-cut .episode-editor-heading { flex-basis: 100%; }
-  .episode-editor-heading > .arco-btn { padding: 0 8px; }
   .episode-editor-toolbar > .arco-btn { padding: 0 10px; }
   .episode-editor-tabs { gap: 16px; overflow-x: auto; }
   .episode-editor-tabs > button { font-size: 12px; }

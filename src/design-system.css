@@ -130,6 +130,10 @@
 .section-title p, .page-heading p { margin: 6px 0 0; font-size: 13px; color: var(--ui-secondary-text); line-height: 1.7; }
 .helper, .subtle { color: var(--ui-muted); font-size: 12px; line-height: 1.7; }
 .arco-btn { border-radius: var(--ui-radius-control); font-weight: 500; transition: background-color 180ms, border-color 180ms, color 180ms; }
+.page-back-button { flex: none; }
+@media (max-width: 760px) {
+  .page-back-button.arco-btn { padding-inline: 8px; }
+}
 .arco-btn-secondary:not(.arco-btn-disabled) { background: var(--ui-surface); border: 1px solid var(--ui-border); color: var(--ui-secondary-text); }
 .arco-btn-secondary:not(.arco-btn-disabled):hover { background: var(--ui-subtle); border-color: var(--studio-control-border); }
 .arco-btn-primary:not(.arco-btn-disabled) { background: var(--ui-primary); border-color: var(--ui-primary); }

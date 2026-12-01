@@ -91,7 +91,7 @@ import { SceneMergeDialog } from "./SceneMergeDialog";
 import ScreenplayManager, { type ScreenplayEditorHandle } from "./ScreenplayManager";
 import { PromptInput } from "./PromptInput";
 import { findMentions, promptMentions, syncMentionReferences } from "./prompt-mentions";
-import { EmptyState } from "./ui";
+import { EmptyState, PageBackButton } from "./ui";
 import { STYLE_PRESETS } from "./prompt-presets";
 import { PROMPT_TEMPLATES } from "./prompt-templates";
 import "./prompts.css";
@@ -624,7 +624,7 @@ export function Episodes({
     setEpisode(x as typeof episode);
   };
   if (episode) return <EpisodeEditor episode={episode} initialView={episode.id === initialEpisodeId ? initialView : undefined} initialSceneId={episode.id === initialEpisodeId ? initialSceneId : undefined} initialFocusedSceneId={episode.id === initialEpisodeId ? initialFocusedSceneId : undefined} project={data.project} data={data} editClip={(scene, isNew = false) => editClip(scene, isNew, episode.id)} onClose={() => setEpisode(null)} reload={reload}
-    onFocusedSceneChange={onFocusedSceneChange} onOpenAgent={onOpenAgent} />;
+    backDestination="剧集列表" onFocusedSceneChange={onFocusedSceneChange} onOpenAgent={onOpenAgent} />;
   return (
     <section ref={episodeLibraryRef} className="episode-library" aria-label="剧集管理">
       <div className="section-title page-actions">
@@ -783,6 +783,7 @@ function EpisodeEditor({
   initialSceneId,
   initialFocusedSceneId,
   project,
+  backDestination,
   onClose,
   reload,
   editClip,
@@ -795,6 +796,7 @@ function EpisodeEditor({
   initialSceneId?: number;
   initialFocusedSceneId?: number;
   project: Project;
+  backDestination?: string;
   onClose: () => void;
   reload: () => void;
   editClip: (scene: Clip, isNew?: boolean) => void;
@@ -1102,15 +1104,17 @@ function EpisodeEditor({
     </aside>;
   };
   if (!episode) return null;
-  const sceneBackButton = showingDetail && <Button type="text" className="scene-workspace-back" icon={<ArrowLeft size={16}/>}
-    disabled={editorLocked} onClick={() => {
-      const back = () => showSceneList(focusedSceneId);
-      if (sceneDraft.dirty) confirmDiscard(back); else back();
-    }}>返回场景列表</Button>;
+  const sceneBackButton = showingDetail && <PageBackButton destination="场景列表" disabled={editorLocked} onClick={() => {
+    const back = () => showSceneList(focusedSceneId);
+    if (sceneDraft.dirty) confirmDiscard(back); else back();
+  }}/>;
   return (
     <section className="episode-editor-page">
       <div className={`section-title episode-editor-toolbar${view === "cut" ? " is-cut" : ""}`} hidden={editingSceneDetail}>
-        <div className="episode-editor-heading"><Button icon={<ArrowLeft size={16}/>} disabled={editorLocked} onClick={close}>返回</Button><h1 title={title}>{title || "未命名剧集"}</h1></div>
+        <div className="episode-editor-heading">
+          <PageBackButton destination={backDestination} disabled={editorLocked} onClick={close}/>
+          <h1 title={title}>{title || "未命名剧集"}</h1>
+        </div>
         {(view !== "cut" || dirty) && <Space><Tag color={dirty ? "orange" : "green"}>{dirty ? "未保存" : "已保存"}</Tag><Button type={dirty || view !== "scenes" ? "primary" : "default"} icon={<Save size={16}/>} disabled={generatingBoard || scriptStatus.busy || cutStatus.busy || finalVideoBusy} loading={saving} onClick={save}>{view === "cut" ? "保存剧集" : "保存"}</Button></Space>}
         {view === "cut" && <div className="episode-editor-cut-slot" ref={setCutToolbar}/>}
       </div>
