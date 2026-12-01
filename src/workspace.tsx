@@ -1184,6 +1184,13 @@ function EpisodeEditor({
               const cover = sceneThumbnail(scene, data.media);
               const oneTake = scene.generation_mode === "one_take";
               const allReady = oneTake ? !!scene.video_media_id : scene.clips.length > 0 && ready === scene.clips.length;
+              const actionsEpisode = selecting ? null : currentEpisode;
+              const readiness = oneTake ? (allReady ? "一镜到底已就绪" : "一镜到底未就绪") : `${ready}/${scene.clips.length} 就绪`;
+              const meta = <span className="scene-workspace-card-meta">
+                {oneTake && <span>{scene.clips.length} 个片段</span>}
+                <span className="scene-workspace-card-readiness" data-ready={allReady} title={readiness}>{readiness}</span>
+                {picked > 0 && <Tag size="small" color="arcoblue">已选 {picked}</Tag>}
+              </span>;
               const card = <>
                 <span className="scene-workspace-card-cover" aria-hidden="true">
                   {cover?.kind === "video" ? <AssetThumbnail media={cover} projectId={project.id}/>
@@ -1194,14 +1201,7 @@ function EpisodeEditor({
                   <span className="scene-workspace-card-title" title={scene.title}>{scene.title}</span>
                   {!selectingScenes && <ChevronRight className="scene-workspace-card-arrow" size={16} aria-hidden="true"/>}
                   {scene.description && <span className="scene-workspace-card-description">{scene.description}</span>}
-                  <span className="scene-workspace-card-meta">
-                    <span>{scene.clips.length} 个片段</span>
-                    <span className="scene-workspace-card-readiness" data-ready={allReady}
-                      title={allReady ? "全部就绪" : "未完全就绪"}>
-                      {oneTake ? (allReady ? "一镜到底已就绪" : "一镜到底未就绪") : `${ready}/${scene.clips.length} 就绪`}
-                    </span>
-                    {picked > 0 && <Tag size="small" color="arcoblue">已选 {picked}</Tag>}
-                  </span>
+                  {!actionsEpisode && meta}
                 </span>
               </>;
               return <li key={scene.id} className="scene-workspace-card" data-selected={selected}>
@@ -1213,16 +1213,19 @@ function EpisodeEditor({
                   aria-label={`查看场景「${scene.title}」`} disabled={editorLocked} onClick={() => showScene(scene.id)}>
                   {card}
                 </button>}
-                {!selecting && currentEpisode && <>
+                {actionsEpisode && <>
                   <Button size="small" status="danger" className="card-delete-button" icon={<Trash2 size={15}/>}
                     aria-label={`删除场景「${scene.title}」`} title="删除场景" disabled={editorLocked || copyingScene}
                     onClick={() => confirmAction({intent: "danger", title: "删除这个场景？",
                       content: `将删除「${scene.title}」及其中 ${scene.clips.length} 个片段。素材库中的原始媒体文件会保留。`,
                       okText: "删除场景", onOk: () => updateGroup("delete", scene.id),
                     })} />
-                  <div className="scene-workspace-card-actions">
-                    <EpisodeOrderControls episode={currentEpisode} kind="scene" id={scene.id} project={project} reload={reload}
-                      disabled={editorLocked || copyingScene} actions={sceneActions(scene)} />
+                  <div className="scene-workspace-card-footer">
+                    {meta}
+                    <div className="scene-workspace-card-actions">
+                      <EpisodeOrderControls episode={actionsEpisode} kind="scene" id={scene.id} project={project} reload={reload}
+                        disabled={editorLocked || copyingScene} actions={sceneActions(scene)} />
+                    </div>
                   </div>
                 </>}
               </li>;

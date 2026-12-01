@@ -43,7 +43,7 @@ export function EpisodeOrderControls({episode, id, kind, project, reload, action
     { label: `下移${label}`, icon: ArrowDown, target: index + 1 },
     ...(actions ? [{ label: `将${label}移到最后方`, icon: ArrowDownToLine, target: last, endpoint: true }] : []),
   ];
-  return <Space className="episode-order-controls" size={4} wrap>
+  return <Space className="episode-order-controls" size={4} wrap={kind === "clip"}>
     {orderActions.map(({ label: text, icon: Icon, target, endpoint }) => <Button key={text}
       size="mini" aria-label={text} title={text} icon={<Icon size={14}/>}
       disabled={disabled || busy || target < 0 || target > last || target === index}
@@ -57,9 +57,9 @@ export function EpisodeOrderControls({episode, id, kind, project, reload, action
         {actions.map(action => <Menu.Item key={action.key}>{action.label}</Menu.Item>)}
       </Menu>
     }>
-      <Button size="mini" aria-label={`更多${label}操作：${items[index].title}`}
+      <Button size="mini" className="episode-order-menu" aria-label={`更多${label}操作：${items[index].title}`}
         title={`插入或复制${label}`} loading={busy} disabled={disabled}>
-        插入 / 复制 <ChevronDown size={12}/>
+        <span className="episode-order-menu-label">插入 / 复制</span><ChevronDown size={12}/>
       </Button>
     </Dropdown>}
   </Space>;
