@@ -406,7 +406,6 @@ function App() {
               icon={darkMode ? <Sun size={16} /> : <Moon size={16} />}
               onClick={() => setDarkMode(value => !value)}
             />
-            <Tag color="green">本地项目</Tag>
             <Suspense fallback={null}><ProjectTools project={data.project} onRestored={openRestored}/></Suspense>
             <Button icon={<FolderOpen size={16} />} onClick={openProject}>
               打开项目

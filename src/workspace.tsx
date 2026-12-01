@@ -1035,10 +1035,6 @@ function EpisodeEditor({
               <h3 tabIndex={-1} ref={sceneTitleRef}>{focusedScene.title}</h3>
             </div>
             <div className="episode-scene-group-meta">
-              <span>{focusedScene.clips.length} 个片段</span>
-              <Tag size="small" color={focusedScene.generation_mode === "one_take" ? "arcoblue" : "gray"}>
-                {focusedScene.generation_mode === "one_take" ? "一镜到底" : "逐片段生成"}
-              </Tag>
               {focusedScene.generation_mode === "one_take"
                 ? <span>{focusedScene.video_media_id ? "主视频已选" : focusedScene.videos?.length ? "待选主视频" : "待生成视频"}</span>
                 : <span>{focusedRow.ready}/{focusedScene.clips.length} 视频就绪</span>}
