@@ -125,7 +125,6 @@
 .scene-results-header h2 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .scene-results-header .arco-btn { flex-shrink: 0; margin-inline-start: auto; color: var(--ui-muted); }
 .scene-results-list { display: flex; flex: 1; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.scene-results-list > .helper { margin: 0; line-height: 1.6; }
 .scene-results-empty { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; min-height: 156px; padding: 16px; border: 1px dashed var(--ui-border); border-radius: 10px; background: var(--ui-bg); text-align: center; }
 .scene-results-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 12px; background: var(--ui-accent-soft); border-radius: 10px; color: var(--ui-primary); }
 .scene-results-empty b { font-size: 13px; font-weight: 500; color: var(--ui-secondary-text); }

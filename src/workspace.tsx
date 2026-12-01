@@ -401,7 +401,7 @@ function EpisodeFinalVideoField({episode, data, reload, disabled, onBusyChange}:
   </section>;
 }
 
-function VideoAsset({video, scene, projectId, reload, thumbnail=false}: {video:Media;scene?:Clip;projectId:string;reload?:()=>void;thumbnail?:boolean}) {
+function VideoAsset({video, scene, projectId, reload, thumbnail=false, hideExpandButton=false}: {video:Media;scene?:Clip;projectId:string;reload?:()=>void;thumbnail?:boolean;hideExpandButton?:boolean}) {
   const [preview,setPreview] = useState(false);
   const [deleting,setDeleting] = useState(false);
   const [selecting,setSelecting] = useState(false);
@@ -420,7 +420,7 @@ function VideoAsset({video, scene, projectId, reload, thumbnail=false}: {video:M
       <span className="video-asset-thumbnail-play" aria-hidden="true"><Play size={24} fill="currentColor"/></span>
     </button> : <video ref={inlinePlayer} src={imageUrl(video)} controls muted playsInline preload="metadata" onLoadedData={event=>{const el=event.currentTarget;if(el.duration>0)el.currentTime=Math.min(.1,el.duration/2);}} onDoubleClick={event=>{event.preventDefault();openPreview();}}/>}
     <Space wrap>
-      <Button size="mini" icon={<ZoomIn size={14}/>} onClick={openPreview}>放大预览</Button>
+      {!hideExpandButton && <Button size="mini" icon={<ZoomIn size={14}/>} onClick={openPreview}>放大预览</Button>}
       <Button size="mini" icon={<Download size={14}/>} onClick={download}>下载</Button>
       {scene && reload && <Button size="mini" type={scene.video_media_id === video.id ? "secondary" : "primary"}
         disabled={deleting || selecting || scene.video_media_id === video.id} loading={selecting}
@@ -1980,19 +1980,16 @@ export function ClipEditor({
               <Button ref={videoVersionsClose} type="text" icon={<X size={16}/>} aria-label="收起视频版本" onClick={closeVideoVersions}/>
             </header>
             <div className="scene-results-list">
-              {videos.length ? <>
-                <p className="helper">主视频用于默认预览和剧集合并，设置后立即保存。</p>
-                {videos.map((video, index) => {
-                  const primary = video.id === currentClip.video_media_id;
-                  return <article className="video-version" key={video.id}>
-                    <div className="video-version-meta">
-                      <b>视频 {index + 1}</b>
-                      <Tag color={primary ? "blue" : "gray"}>{primary ? "主视频" : "候选版本"}</Tag>
-                    </div>
-                    <VideoAsset video={video} scene={currentClip} projectId={data.project.id} reload={reload} />
-                  </article>;
-                })}
-              </> : <div className="scene-results-empty">
+              {videos.length ? videos.map((video, index) => {
+                const primary = video.id === currentClip.video_media_id;
+                return <article className="video-version" key={video.id}>
+                  <div className="video-version-meta">
+                    <b>视频 {index + 1}</b>
+                    <Tag color={primary ? "blue" : "gray"}>{primary ? "主视频" : "候选版本"}</Tag>
+                  </div>
+                  <VideoAsset video={video} scene={currentClip} projectId={data.project.id} reload={reload} hideExpandButton />
+                </article>;
+              }) : <div className="scene-results-empty">
                 <div className="scene-results-icon"><Film size={22} aria-hidden="true"/></div>
                 <b>还没有视频版本</b>
                 <p>生成新视频或选择已有视频后，可在这里查看。</p>
