@@ -998,15 +998,23 @@ html .app .content:has(> .episode-library) {
   border: 0; border-bottom: 1px solid var(--ui-border); background: transparent;
 }
 .episode-toolbar > .arco-input-search { max-width: 380px; }
-.episode-library .episode-list {
+.episode-library .episode-list,
+.episode-scene-browser .scene-workspace-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  align-content: start; align-items: start; grid-auto-rows: max-content; gap: 20px; flex: 1; min-height: 0;
-  overflow: auto; scrollbar-gutter: stable; padding: 5px;
+  align-content: start; gap: 20px; scrollbar-gutter: stable; padding: 5px;
 }
+.episode-library .episode-list {
+  align-items: start; grid-auto-rows: max-content; flex: 1; min-height: 0; overflow: auto;
+}
+.episode-library .episode-card,
+.scene-workspace-card { --episode-card-padding: 16px; }
 .episode-library .episode-card { position: relative; min-width: 0; height: auto; margin-bottom: 0; background: var(--ui-surface); border: 1px solid var(--ui-border); }
-.episode-library .episode-card > .arco-card-body { padding: 16px; height: auto; box-sizing: border-box; }
+.episode-library .episode-card > .arco-card-body { padding: var(--episode-card-padding); height: auto; box-sizing: border-box; }
 .episode-library .episode-top { display: flex; flex-wrap: wrap; gap: 12px; height: auto; align-content: start; }
-.episode-library .episode-cover { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--ui-subtle); }
+.episode-library .episode-cover,
+.scene-workspace-card-cover {
+  position: relative; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--ui-subtle);
+}
 .episode-library .episode-number { width: auto; height: 28px; padding: 0 8px; border-radius: 5px; font-size: 11px; }
 .episode-library .episode-info { flex: 0 0 100%; order: 1; min-width: 0; }
 .episode-library .episode-info h3 { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
