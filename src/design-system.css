@@ -364,7 +364,6 @@ input.arco-input:disabled, textarea.arco-textarea:disabled, .arco-input-inner-wr
 .prompt-create-button svg, .role-create-button svg { display: block; flex-shrink: 0; }
 .prompt-library-heading { margin: 24px 0 14px; }
 .prompt-library-heading h2 { margin: 0; }
-.prompt-library-heading p { margin: 6px 0 0; color: var(--ui-secondary-text); font-size: 13px; }
 .prompt-presets .arco-card-header { gap: 8px; }
 .prompt-presets .arco-card-header-title { font-size: 14px; }
 .prompt-presets .arco-card-header-extra { margin-left: 0; }

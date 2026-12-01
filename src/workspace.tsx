@@ -2692,7 +2692,7 @@ export function Prompts({ data, reload }: { data: Snapshot; reload: () => void }
   return (
     <section className="prompt-library">
       <div className="section-title page-actions">
-        <div className="page-intro"><h1>Prompt 库</h1><p>管理常用提示词，在资产与片段生成时复用。</p></div>
+        <div className="page-intro"><h1>Prompt 库</h1></div>
         <Button
           type="primary"
           className="prompt-create-button"
@@ -2713,7 +2713,6 @@ export function Prompts({ data, reload }: { data: Snapshot; reload: () => void }
       </div>
       {(!filtering || presets.length > 0) && <><div className="prompt-library-heading">
         <h2>预设风格 <span className="prompt-section-count">{presets.length}</span></h2>
-        <p>生成图片时可直接选用，也可另存后调整为自己的风格。</p>
       </div>
       <div className="prompt-grid prompt-presets">
         {presets.map((preset) => (
