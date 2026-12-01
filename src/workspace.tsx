@@ -50,7 +50,7 @@ Switch,
 Tag,
 Tabs
 } from "@arco-design/web-react";
-import { open,save as saveDialog } from "./platform";
+import { copyText, open, save as saveDialog } from "./platform";
 import {
 ArrowDown,
 ArrowLeft,
@@ -62,6 +62,7 @@ PanelRight,
 Search,
 ChevronDown,
 ChevronRight,
+Copy,
 Pencil,
 Download,
 Film,
@@ -2667,6 +2668,14 @@ export function Prompts({ data, reload }: { data: Snapshot; reload: () => void }
     setSaveError(""); setEditorTitle(title); setEditing({...value});
   };
   const add = () => openEditor({name: "", content: "", category: "通用"}, "新建 Prompt");
+  const copyPreset = async (content: string) => {
+    try {
+      await copyText(content);
+      Message.success("Prompt 已复制");
+    } catch {
+      Message.error("复制失败，请选中提示词手动复制");
+    }
+  };
   const savePrompt = async () => {
     if (!editing || saving || !editing.name.trim() || !editing.content.trim()) return;
     setSaving(true); setSaveError("");
@@ -2718,14 +2727,16 @@ export function Prompts({ data, reload }: { data: Snapshot; reload: () => void }
         {presets.map((preset) => (
           <Card key={preset.id} className="prompt-card" title={<span title={preset.name}>{preset.name}</span>}>
             <p>{preset.content}</p>
-            <div className="prompt-card-actions"><Button size="small" onClick={() => openEditor({ name: preset.name, content: preset.content, category: preset.category }, "另存 Prompt")}>另存为我的 Prompt</Button></div>
+            <div className="prompt-card-actions">
+              <Button size="small" icon={<Copy size={14} />} title="复制 Prompt" aria-label="复制 Prompt" onClick={() => copyPreset(preset.content)} />
+            </div>
           </Card>
         ))}
       </div></>}
       {(!filtering || prompts.length > 0) && <div className="prompt-library-heading"><h2>我的 Prompt <span className="prompt-section-count">{prompts.length}</span></h2></div>}
       {!data.prompts.length && !filtering && <EmptyState
         title="还没有自定义 Prompt"
-        description="新建一条提示词，或从上方预设风格中另存为你自己的版本。"
+        description="新建一条提示词，也可以复制上方的预设内容作为起点。"
         action={<Button type="primary" icon={<Plus size={16} />} onClick={add}>新建 Prompt</Button>}
       />}
       {filtering && !presets.length && !prompts.length && <EmptyState title="没有找到匹配的 Prompt" description="试试其他关键词，或清除筛选查看全部提示词。" action={<Button onClick={resetFilters}>清除筛选</Button>} />}

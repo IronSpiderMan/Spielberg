@@ -11,6 +11,27 @@ export async function revealFile(path: string): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("plugin:opener|reveal_item_in_dir", { paths: [path] });
 }
+export async function copyText(value: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+
+  // The Clipboard API is unavailable on plain HTTP LAN deployments.
+  const focused = document.activeElement;
+  const input = document.createElement("textarea");
+  input.value = value;
+  input.readOnly = true;
+  input.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+  document.body.append(input);
+  try {
+    input.select();
+    if (!document.execCommand("copy")) throw new Error("复制失败");
+  } finally {
+    input.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
 type DialogOptions = { title?: string; directory?: boolean; multiple?: boolean; defaultPath?: string; filters?: { name: string; extensions: string[] }[] };
 const files = new Map<string, File>();
 export function selectedFile(token: string): File | undefined { return files.get(token); }
