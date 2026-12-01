@@ -5,7 +5,6 @@
   gap: 12px;
   padding: 16px 0;
   margin-bottom: 24px;
-  border-block: 1px solid var(--ui-border);
 }
 .prompt-library-toolbar > .arco-input-group-wrapper { flex: 1 1 240px; max-width: 460px; min-width: 0; }
 .prompt-library-toolbar > .arco-select { flex: 0 1 150px; width: 150px; }
