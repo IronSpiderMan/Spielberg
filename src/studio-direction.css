@@ -80,6 +80,16 @@ html .arco-btn-primary:not(.arco-btn-disabled):hover { background: var(--ui-prim
 .generation-submit-row .generation-count { flex: 0 0 96px; }
 .generation-submit-row .generation-count .arco-select-view { height: 44px; line-height: 42px; border-color: var(--studio-control-border); }
 .generation-submit-row .generation-submit.arco-btn { flex: 1 1 auto; width: auto; min-width: 0; margin: 0; }
+.generation-submit-row .video-audio-inline {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: 4px;
+  color: var(--ui-secondary-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
 html .image-mode-tabs .arco-radio-button-checked, html .generation-mode-tabs .arco-radio-button-checked { color: var(--ui-primary); background: var(--ui-surface); }
 .creation-split > .image-result { padding: 20px 24px; background: var(--ui-surface); }
 .generation-preview-heading { box-sizing: border-box; min-width: 0; padding-bottom: 16px; }
@@ -265,7 +275,6 @@ html[data-theme="dark"] .role-card-disabled .role-kind.arco-tag {
 .creation-split .image-mode-tabs { margin-bottom: 14px; }
 @media (min-width: 1101px) {
   .creation-desk.images-active .creation-split .arco-form-item { margin-bottom: 16px; }
-  .creation-desk.images-active .image-generation-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 }
 
 /* Scene rows: state belongs next to the title, actions become quiet links. */
@@ -501,7 +510,6 @@ html[data-theme="dark"] .task-state.task-failed { background: #ef8b8f; }
 .video-result .generation-preview-body > .generation-result-note { flex: 0 0 auto; text-align: center; }
 @media (min-width: 1101px) {
   .video-generation-controls { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
-  .video-generation-controls > .generation-channel-fields,
   .video-generation-controls > .image-mode-tabs { flex-shrink: 0; }
   .video-generation-controls > .arco-form { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding-right: 4px; margin-right: -4px; }
   .video-generation-result { flex: 1 1 0; min-height: 200px; }

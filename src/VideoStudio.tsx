@@ -1,5 +1,5 @@
 import { GenerationSelector } from "./components/generation/GenerationSelector";
-import { VideoModelFields } from "./components/generation/ModelGenerationFields";
+import { VideoAudioField, VideoGenerationParameters } from "./components/generation/ModelGenerationFields";
 import { generationChoice, modelRatio, selectionPayload, useGenerationSelection, validateGeneration } from "./generation-channels";
 import { PreviewVideo } from "./components/VideoPreviewModal";
 import { StudioMediaLibrary, useStudioMedia } from "./components/StudioMediaLibrary";
@@ -105,16 +105,20 @@ export function VideoStudio({ data, reload }: { data: Snapshot; reload: () => vo
   return <div className="creation-split video-creation-split">
     <div className="creation-panel">
       <div className="generation-panel-heading"><h2>视频生成</h2></div>
+      <Form layout="vertical" className="studio-generation-options" aria-label="视频生成设置">
+        <GenerationSelector settings={data.settings} kind="video" value={generation.value} onChange={value=>{generation.setValue(value);setLast(undefined);setReferenceVideos([]);setReferenceAudios([]);}} disabled={disabled}/>
+        <VideoGenerationParameters stackedSummary disabled={disabled} choice={generation.choice} mode={mode} duration={duration} onDuration={setDuration}
+          ratio={ratio} size={size} onSize={value=>{setRatio(value.ratio);setSize(value.size);}} resolution={resolution} onResolution={setResolution}/>
+      </Form>
       <div className="video-generation-controls">
-      <GenerationSelector settings={data.settings} kind="video" value={generation.value} onChange={value=>{generation.setValue(value);setLast(undefined);setReferenceVideos([]);setReferenceAudios([]);}} disabled={disabled}/>
       <GenerationModeTabs value={mode} onChange={value=>setMode(value as VideoMode)} disabled={disabled} modes={[
         { value: "t2v", label: "文生视频" }, { value: "fl2v", label: cap?.last_frame ? "首尾帧" : "首帧生视频" }, { value: "i2v", label: cap?.max_videos ? "全能参考" : "图片参考" },
       ].filter(item=>!cap || cap.modes.includes(item.value === "i2v"?"ref2v":item.value))} />
-      <Form layout="vertical" disabled={disabled}>
-        <Form.Item>
+      <Form layout="vertical" disabled={disabled} className="generation-prompt-form">
+        <div className="generation-prompt-field">
           <PromptInput value={prompt} onChange={setPrompt} roles={data.assets} data={mode === "i2v" ? data : undefined} prompts={prompts} templates={[...PROMPT_TEMPLATES, ...data.prompts]} placeholder="描述画面、动作和镜头运动，输入 @ 引用资产或提示词" disabled={disabled} onOptimize={optimize} optimizing={optimizing} onPasteImages={files => void importImages(files)} />
           <p className="helper">{uploading ? "正在上传图片…" : "可粘贴图片作为参考，生成的视频会自动存入素材库"}</p>
-        </Form.Item>
+        </div>
         {mode === "fl2v" && <>
           <Form.Item label="首帧" required><ImageAssetSelect media={images} value={first} onChange={setFirst} label="首帧" disabled={disabled} /></Form.Item>
           {cap?.last_frame && <Form.Item label="尾帧（可选）"><ImageAssetSelect media={images} value={last} onChange={setLast} label="尾帧（可选）" disabled={disabled} /></Form.Item>}
@@ -128,11 +132,11 @@ export function VideoStudio({ data, reload }: { data: Snapshot; reload: () => vo
         {mode === "fl2v" && <Form.Item><Button icon={<Upload size={15} />} disabled={disabled} onClick={() => fileInput.current?.click()}>上传参考图片</Button></Form.Item>}
         {mode !== "t2v" && <input ref={fileInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" multiple={mode === "i2v"} onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ""; void importImages(files); }} />}
         {mode === "i2v" && !!cap?.max_videos && <ReferenceMediaPicker projectId={data.project.id} media={data.media} assets={data.assets} videoIds={referenceVideos} audioIds={referenceAudios} reload={reload} disabled={busy || uploading || optimizing} onUploading={setUploadingReferences} onChange={(kind, ids) => kind === "video" ? setReferenceVideos(ids) : setReferenceAudios(ids)} />}
-        <VideoModelFields disabled={disabled} choice={generation.choice} mode={mode} duration={duration} onDuration={setDuration} ratio={ratio} size={size} onSize={value=>{setRatio(value.ratio);setSize(value.size);}} resolution={resolution} onResolution={setResolution} audio={audio} onAudio={setAudio}/>
         {qianwen&&mode==="i2v"&&<p className="helper">使用 [Image 1]、[Image 2] 引用所选图片。{cap?.max_videos?"参考视频支持 MP4/MOV，音频支持 MP3/WAV；视频和音频各自总时长不超过 15 秒，输入视频与输出视频总时长不超过 30 秒。":""}</p>}
       </Form>
       </div>
       <div className="generation-submit-row">
+        {generation.choice?.capabilities.audio && <VideoAudioField inline value={audio} onChange={setAudio} disabled={disabled}/>}
         <Button className="generation-submit" type="primary" long icon={<Film size={16} />} loading={busy} disabled={busy || uploading || optimizing || uploadingReferences || !generation.choice || !prompt.trim() || (mode === "fl2v" && !first) || (mode === "i2v" && !referenceIds.length && !referenceVideos.length && !referenceAudios.length)} onClick={() => void generate()}>{busy ? "视频生成中…" : "生成视频"}</Button>
       </div>
     </div>

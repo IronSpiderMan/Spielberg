@@ -18,7 +18,7 @@
 .image-generator-modal .generation-eyebrow { display: none; }
 .image-generator-modal .generation-panel-heading h2 { font-size: 21px; letter-spacing: -.6px; }
 .image-generator-modal .generation-panel-heading p { margin-top: 5px; }
-.image-generator-modal .creation-panel:first-child > .arco-form { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 4px 4px 0; }
+.image-generator-modal .creation-panel:first-child > .arco-form:not(.studio-generation-options) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 4px 4px 0; }
 .image-generator-modal .arco-form-item { margin-bottom: 18px; }
 .image-generator-modal .image-mode-tabs .arco-tabs-header-nav { padding: 4px; border-radius: 11px; background: var(--ui-subtle); }
 .image-generator-modal .image-mode-tabs .arco-tabs-header-nav::before,
@@ -30,7 +30,6 @@
 .image-generator-modal .prompt-editor textarea { min-height: 150px; font-size: 13px; }
 .image-generator-modal .prompt-backdrop { font-size: 13px; }
 .image-generator-modal .helper { font-size: 11px; line-height: 1.7; }
-.image-generator-modal .image-generation-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .image-generator-modal .arco-select-view { border-radius: 9px; }
 .image-generator-modal .generation-submit-row { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-top: 16px; }
 .image-generator-modal .generation-submit-row .generation-count { flex: 0 0 96px; }
@@ -49,7 +48,7 @@
   .image-generator-modal .creation-split { grid-template-columns: minmax(0, 1fr); overflow-y: auto; height: 100%; display: block; }
   .image-generator-modal .creation-split > .creation-panel { padding: 20px; }
   .image-generator-modal .creation-panel:first-child { overflow: visible; border-right: 0; }
-  .image-generator-modal .creation-panel:first-child > .arco-form { flex: none; overflow: visible; }
+  .image-generator-modal .creation-panel:first-child > .arco-form:not(.studio-generation-options) { flex: none; overflow: visible; }
   .image-generator-modal .generation-submit-row { position: sticky; bottom: 0; z-index: 2; }
   .image-generator-modal .creation-split > .image-result { min-height: 380px; }
   .image-generator-modal .generation-preview-body { min-height: 260px; }

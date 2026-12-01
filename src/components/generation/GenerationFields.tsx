@@ -11,6 +11,7 @@ type ParametersProps = {
   size: string; sizes: string[]; onSize: (value: string) => void;
   disabled?: boolean; ariaPrefix?: string; followsFrame?: boolean; resolution?: boolean;
   duration?: DurationControl;
+  stackedSummary?: boolean;
 };
 const ratioLabel = (ratio: string) => ratio === "adaptive" ? "自适应" : ratio;
 
@@ -29,7 +30,7 @@ export function DurationSlider({value,onChange,min=3,max=15,smart,disabled}: Dur
   </div>;
 }
 
-export function GenerationParameters({ratio,ratios,onRatio,size,sizes,onSize,disabled,ariaPrefix="",followsFrame,resolution,duration}: ParametersProps) {
+export function GenerationParameters({ratio,ratios,onRatio,size,sizes,onSize,disabled,ariaPrefix="",followsFrame,resolution,duration,stackedSummary}: ParametersProps) {
   const [open,setOpen] = useState(false), trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null), popupId = useId();
   useEffect(()=>{
@@ -46,7 +47,10 @@ export function GenerationParameters({ratio,ratios,onRatio,size,sizes,onSize,dis
   const popupWidth = Math.max(240, duration ? 360 : 0,
     followsFrame ? 0 : 56 + ratioColumns * 62 + (ratioColumns - 1) * 6,
     52 + sizeColumns * 106 + (sizeColumns - 1) * 5);
-  const summary = [followsFrame ? "跟随首帧" : ratioLabel(ratio), size.replace(/x/g," × "), ...(duration ? [duration.value===-1?"智能时长":`${duration.value} 秒`] : [])].join(" / ");
+  const ratioSummary = followsFrame ? "跟随首帧" : ratioLabel(ratio);
+  const sizeSummary = size.replace(/x/g," × ");
+  const durationSummary = duration && (duration.value === -1 ? "智能时长" : `${duration.value} 秒`);
+  const summary = [ratioSummary, sizeSummary, durationSummary].filter(Boolean).join(" / ");
   return <Form.Item label="生成参数" className="generation-parameters-field">
     <Trigger escToClose updateOnScroll trigger="click" position="bl" popupVisible={open && !disabled} onVisibleChange={setOpen} popup={()=> <div ref={popup} id={popupId} className="generation-parameters" style={{width:popupWidth}} role="dialog" tabIndex={-1} aria-label={`${ariaPrefix}生成参数设置`} onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus({preventScroll:true});}}}>
       <div className="generation-parameter-heading">比例</div>
@@ -63,18 +67,26 @@ export function GenerationParameters({ratio,ratios,onRatio,size,sizes,onSize,dis
     </div>}>
       <span className="generation-picker-anchor">
         <button ref={trigger} type="button" className="generation-picker-trigger generation-parameters-trigger" aria-label={`${ariaPrefix}生成参数`} aria-haspopup="dialog" aria-controls={open && !disabled ? popupId : undefined} aria-expanded={open && !disabled} title={summary} disabled={disabled}>
-          <SlidersHorizontal size={16}/><span>{summary}</span>{disabled ? <LockKeyhole size={15}/> : <ChevronDown size={15}/>}
+          <SlidersHorizontal size={16}/>
+          {stackedSummary ? <span className="generation-picker-value">
+            <span className="generation-summary-line">
+              <strong className="generation-ratio-summary">{ratioSummary}</strong>
+              {durationSummary && <small>· {durationSummary}</small>}
+            </span>
+            <small>{sizeSummary}</small>
+          </span> : <span>{summary}</span>}
+          {disabled ? <LockKeyhole size={15}/> : <ChevronDown size={15}/>}
         </button>
       </span>
     </Trigger>
   </Form.Item>;
 }
 
-export function MediaSizeFields({ratio,size,onChange,ariaPrefix="",disabled}: {
-  ratio:string;size?:string;onChange:(value:{ratio:string;size:string})=>void;ratioLabel?:string;ariaPrefix?:string;disabled?:boolean;
+export function MediaSizeFields({ratio,size,onChange,ariaPrefix="",disabled,stackedSummary}: {
+  ratio:string;size?:string;onChange:(value:{ratio:string;size:string})=>void;ratioLabel?:string;ariaPrefix?:string;disabled?:boolean;stackedSummary?:boolean;
 }) {
   return <GenerationParameters ratio={ratio} ratios={GENERATION_SIZES.map(group=>group.ratio)} onRatio={value=>onChange({ratio:value,size:normalizeGenerationSize(value,size)})}
-    size={normalizeGenerationSize(ratio,size)} sizes={GENERATION_SIZES.find(group=>group.ratio===ratio)?.sizes || []} onSize={value=>onChange({ratio,size:value})} disabled={disabled} ariaPrefix={ariaPrefix}/>;
+    size={normalizeGenerationSize(ratio,size)} sizes={GENERATION_SIZES.find(group=>group.ratio===ratio)?.sizes || []} onSize={value=>onChange({ratio,size:value})} disabled={disabled} ariaPrefix={ariaPrefix} stackedSummary={stackedSummary}/>;
 }
 
 export function VideoDurationField({value,onChange,disabled,wan=false}: {value:number;onChange:(value:number)=>void;disabled?:boolean;wan?:boolean}) {

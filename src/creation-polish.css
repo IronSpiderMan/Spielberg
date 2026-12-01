@@ -63,7 +63,47 @@
   font-size: 12px;
   font-weight: 550;
 }
+.creation-split .studio-generation-options {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  margin-bottom: 10px;
+  border: 1px solid var(--studio-control-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+  overflow: hidden;
+}
+.studio-generation-options > .generation-parameters-field {
+  grid-column: auto;
+  border-inline-start: 1px solid var(--ui-border);
+}
+.creation-split > .creation-panel > .arco-form.studio-generation-options .arco-form-item { margin-bottom: 0; }
+.studio-generation-options .arco-form-label-item { display: none; }
+.studio-generation-options .generation-picker-trigger {
+  min-height: 54px;
+  padding: 8px 10px;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.studio-generation-options .generation-picker-trigger:hover:not(:disabled) { background: var(--ui-subtle); }
+.studio-generation-options .generation-picker-trigger[aria-expanded="true"] { background: var(--ui-accent-soft); }
+.studio-generation-options .generation-picker-trigger:focus-visible { outline-offset: -2px; }
+.studio-generation-options .generation-picker-trigger > svg:first-child { display: none; }
+.studio-generation-options .generation-picker-trigger > svg:last-child { width: 13px; height: 13px; }
+.studio-generation-options .generation-picker-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.studio-generation-options .generation-picker-value { gap: 3px; }
+.studio-generation-options .generation-summary-line { display: flex; align-items: baseline; gap: 6px; }
+.studio-generation-options .generation-picker-value strong { line-height: 18px; }
+.studio-generation-options .generation-picker-value small { color: var(--ui-muted); line-height: 14px; }
+.studio-generation-options .generation-parameters-trigger { font-variant-numeric: tabular-nums; }
+.studio-generation-options .generation-ratio-summary { color: var(--ui-primary); }
+.studio-generation-options .generation-picker-trigger:disabled .generation-ratio-summary { color: inherit; }
 .creation-split .arco-form-item .helper { margin: 9px 0 0; }
+.creation-split .generation-prompt-field > .helper { margin: 9px 0 0; }
+.creation-split .generation-prompt-field:not(:last-child) { margin-bottom: 16px; }
+.creation-desk .generation-prompt-field .prompt-editor textarea { min-height: 176px; }
 .creation-split .arco-form-item-extra { margin-top: 7px; font-size: 11px; line-height: 1.7; }
 .creation-split .image-mode-tabs { margin-bottom: 22px; }
 .creation-split .pose-entry { margin-bottom: 12px; }
@@ -232,8 +272,20 @@
 @media (min-width: 1101px) {
   .creation-desk.images-active .creation-split > .creation-panel:first-child { display: flex; flex-direction: column; overflow: hidden; }
   .creation-desk.images-active .generation-panel-heading { flex-shrink: 0; }
-  .creation-desk.images-active .creation-panel:first-child > .arco-form { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding-right: 4px; margin-right: -4px; }
+  .creation-desk.images-active .creation-panel:first-child > .arco-form:not(.studio-generation-options) { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding-right: 4px; margin-right: -4px; }
   .creation-desk.images-active .creation-panel:first-child > .generation-submit { flex-shrink: 0; margin-top: 18px; }
+  .creation-desk .generation-prompt-form > :not(.generation-prompt-field) { flex-shrink: 0; }
+  .creation-desk .generation-prompt-field,
+  .creation-desk .generation-prompt-field :is(.prompt-input, .prompt-editor) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+  .creation-desk .generation-prompt-field .prompt-editor textarea {
+    flex: 1 0 auto;
+    max-height: none;
+    resize: none;
+  }
 }
 @media (max-width: 1100px) {
   .image-generator-modal .arco-modal-content { display: block; overflow-y: auto; }
