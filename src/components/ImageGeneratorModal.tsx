@@ -38,10 +38,9 @@ export function ImageGeneratorModal({ data, reload }: { data: Snapshot; reload: 
 
   return <Modal
     className="image-generator-modal"
-    title={null}
-    aria-label="生成图片"
+    title="生成图片"
     visible={open}
-    style={{ width: "min(1200px, 94vw)" }}
+    style={{ width: "min(1024px, 94vw)" }}
     footer={null}
     unmountOnExit
     closable={!busy}

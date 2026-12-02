@@ -288,9 +288,6 @@
   }
 }
 @media (max-width: 1100px) {
-  .image-generator-modal .arco-modal-content { display: block; overflow-y: auto; }
-  .image-generator-modal .creation-split { height: auto; align-items: start; }
-  .image-generator-modal .creation-panel:first-child { max-height: none; overflow: visible; }
   .creation-split { grid-template-columns: minmax(0, 1fr); }
   .app .content:has(.creation-desk.images-active) { overflow-y: auto; }
   .creation-desk.images-active,

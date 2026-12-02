@@ -5,10 +5,11 @@ import type {SavedPrompt} from "./prompt-mentions";
 import type {Asset,Snapshot} from "./core";
 import {assetCategoryLabel} from "./asset-categories";
 
-export function PromptInput({value,onChange,roles,data,prompts=[],templates=[],placeholder,ariaLabel="画面描述",disabled=false,onOptimize,optimizing=false,onPasteImages}:{value:string;onChange:(value:string)=>void;roles:Asset[];data?:Snapshot;prompts?:SavedPrompt[];templates?:{id:string|number;name:string;content:string}[];placeholder?:string;ariaLabel?:string;disabled?:boolean;onOptimize?:()=>void;optimizing?:boolean;onPasteImages?:(files:File[])=>void}) {
+export function PromptInput({value,onChange,roles,data,prompts=[],templates=[],placeholder,ariaLabel="画面描述",showLabel=false,disabled=false,onOptimize,optimizing=false,onPasteImages}:{value:string;onChange:(value:string)=>void;roles:Asset[];data?:Snapshot;prompts?:SavedPrompt[];templates?:{id:string|number;name:string;content:string}[];placeholder?:string;ariaLabel?:string;showLabel?:boolean;disabled?:boolean;onOptimize?:()=>void;optimizing?:boolean;onPasteImages?:(files:File[])=>void}) {
   const input=useRef<HTMLTextAreaElement>(null), backdrop=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(value.length),[focused,setFocused]=useState(false),[active,setActive]=useState(0),[dismissed,setDismissed]=useState(false);
   const listId=useId();
+  const inputId=useId();
   const items=[...promptMentions(roles,data),...savedPromptMentions(prompts),...templateMentions(templates)];
   const query=value.slice(0,caret).match(/@([^@\n]*)$/);
   const options=query ? items.filter(item=>item.name.toLowerCase().includes(query[1].toLowerCase())) : [];
@@ -34,10 +35,13 @@ export function PromptInput({value,onChange,roles,data,prompts=[],templates=[],p
     requestAnimationFrame(()=>{input.current?.focus();input.current?.setSelectionRange(start+token.length,start+token.length);setCaret(start+token.length);});
   };
   return <div className="prompt-input">
-    {onOptimize&&<div className="prompt-tools"><button type="button" disabled={disabled||optimizing||!value.trim()} onClick={onOptimize}>{optimizing?"正在优化…":"优化描述"}</button></div>}
+    {(showLabel||onOptimize)&&<div className="prompt-tools">
+      {showLabel&&<label htmlFor={inputId}>{ariaLabel}</label>}
+      {onOptimize&&<button type="button" disabled={disabled||optimizing||!value.trim()} onClick={onOptimize}>{optimizing?"正在优化…":"优化描述"}</button>}
+    </div>}
     <div className={`prompt-editor${disabled?" disabled":""}`}>
       <div ref={backdrop} className="prompt-backdrop" aria-hidden="true">{parts}</div>
-      <textarea ref={input} value={value} disabled={disabled} rows={4} aria-label={ariaLabel} aria-autocomplete="list" aria-controls={show?listId:undefined} aria-activedescendant={show?`${listId}-${selected}`:undefined}
+      <textarea id={showLabel?inputId:undefined} ref={input} value={value} disabled={disabled} rows={4} aria-label={showLabel?undefined:ariaLabel} aria-autocomplete="list" aria-controls={show?listId:undefined} aria-activedescendant={show?`${listId}-${selected}`:undefined}
         placeholder={placeholder||(data?"描述画面，@ 引用资产或剧集.clip001.first / last / ref":"描述画面，输入 @ 引用资产")}
         onPaste={event=>{if(disabled||!onPasteImages)return;const files=Array.from(event.clipboardData.items).filter(item=>item.kind==="file"&&item.type.startsWith("image/")).map(item=>item.getAsFile()).filter((file):file is File=>file!==null);if(!files.length)return;event.preventDefault();onPasteImages(files);}}
         onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}

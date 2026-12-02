@@ -1073,7 +1073,7 @@ function EpisodeEditor({
                     {clip.creation_mode === "canvas" && <Tag size="small">画布</Tag>}
                     {duration !== undefined && duration > 0 && <span className="episode-clip-duration">{duration} 秒</span>}
                   </Space>
-                  {!selecting && <span className="episode-scene-edit-link">编辑片段 <ChevronRight size={14}/></span>}
+                  {!selecting && <span className="episode-scene-edit-link" aria-hidden="true"><ChevronRight size={14}/></span>}
                 </div>
               </button>
             </div>
@@ -1431,6 +1431,7 @@ function ClipImageField({
           key={generatorSource.id}
           data={data}
           reload={reload}
+          dialogLayout
           source={generatorSource}
           initialPrompt={prompt}
           initialRatio={ratio}

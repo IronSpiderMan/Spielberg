@@ -68,7 +68,7 @@ function MaskPainter({source,value,onChange}:{source:Media;value?:string;onChang
 function ImagePreviewEmpty({busy,failed,compact}:{busy:boolean;failed:boolean;compact:boolean}) {
   const title=busy?"画面正在生成":failed?"本次未生成图片":"图片预览";
   const description=busy?"完成的图片将依次展示":failed?"调整描述或参数后再试一次":null;
-  if(compact) return <Empty icon={null} description={<><b>{busy||failed?title:"生成的图片将显示在这里"}</b>{description&&<p>{description}</p>}</>}/>;
+  if(compact) return <Empty icon={busy?<LoaderCircle size={22}/>:failed?<CircleAlert size={22}/>:<ImageIcon size={22}/>} description={<><b>{busy||failed?title:"生成的图片将显示在这里"}</b>{description&&<p>{description}</p>}</>}/>;
   return <div className={`image-preview-empty${busy?" is-busy":failed?" is-error":""}`}>
     <div className="image-preview-empty-content">
       <div className="image-preview-empty-art" aria-hidden="true">
@@ -82,7 +82,7 @@ function ImagePreviewEmpty({busy,failed,compact}:{busy:boolean;failed:boolean;co
     </div>
   </div>;
 }
-export function ImageStudio({data,reload,source,initialPrompt="",initialRatio="16:9",onUse,onBusyChange,compact=false}: {
+export function ImageStudio({data,reload,source,initialPrompt="",initialRatio="16:9",onUse,onBusyChange,compact=false,dialogLayout=compact}: {
   data:Snapshot;
   reload:()=>void;
   source?:Media;
@@ -91,6 +91,7 @@ export function ImageStudio({data,reload,source,initialPrompt="",initialRatio="1
   onUse?:(media:Media)=>void;
   onBusyChange?:(busy:boolean)=>void;
   compact?:boolean;
+  dialogLayout?:boolean;
 }) {
   const generation=useGenerationSelection(data.settings,"image");
   const [mode,setMode]=useState(source?"i2i":"t2i"),[prompt,setPrompt]=useState(initialPrompt),[ratio,setRatio]=useState(initialRatio),[size,setSize]=useState(defaultGenerationSize(initialRatio)),[refs,setRefs]=useState<number[]>(source?[source.id]:[]),[busy,setBusy]=useState(false),[results,setResults]=useState<(Media|null)[]>([]);
@@ -212,15 +213,96 @@ export function ImageStudio({data,reload,source,initialPrompt="",initialRatio="1
       onBusyChange?.(false);
     }
   };
-  return <><Suspense fallback={<p role="status">正在加载 3D 姿势编辑器…</p>}>{poseOpen&&<PoseStudio initialModels={poseDraft} onModelsChange={setPoseDraft} projectId={data.project.id} size={size} onClose={()=>setPoseOpen(false)} onUse={media=>{setPoseMedia(items=>[...items,media]);setRefs(ids=>[...ids,media.id]);setPoseOpen(false);Promise.resolve().then(reload).catch(e=>Message.error(`截图已保存，但刷新失败：${String(e)}`));}}/>}</Suspense><div className="creation-split image-creation-split"><div className={`creation-panel image-reference-drop-target${referenceDragOver?" is-drag-over":""}`}
-    onDragEnterCapture={enterReferenceDrag} onDragOverCapture={overReferenceDrag}
-    onDragLeaveCapture={leaveReferenceDrag} onDropCapture={dropReferenceImage}>
-    {referenceDragOver&&<div className="image-reference-drop-feedback" role="status"><ImagePlus size={24}/><span>松开添加为图生图参考图</span></div>}{!compact&&<div className="generation-panel-heading"><h2>图片生成</h2></div>}
+  const generationOptions =
     <Form layout="vertical" className="studio-generation-options" aria-label="图片生成设置">
       <GenerationSelector settings={data.settings} kind="image" value={generation.value} onChange={generation.setValue} disabled={busy||uploading}/>
       <ImageModelFields stackedSummary disabled={busy||uploading} choice={generation.choice} operation={mode} ratio={ratio} size={size} onChange={value=>{setRatio(value.ratio);setSize(value.size);}}/>
+    </Form>;
+  const submitRow = <div className="generation-submit-row">
+    <Select className="generation-count" aria-label="生成数量" value={count} onChange={setCount}
+      disabled={busy||uploading} options={[1,2,3,4].map(value=>({label:`${value} 张`,value}))}/>
+    <Button className="generation-submit" type="primary" long loading={busy}
+      disabled={busy||uploading||optimizing||!generation.choice||!prompt.trim()||(mode==="i2i"&&!refs.length&&!imageRefs.some(ref=>ref.media))}
+      onClick={generate} icon={<ImagePlus size={16}/>}>
+      {busy?`生成中 ${completed} / ${count}`:`生成 ${count} 张图片`}
+    </Button>
+  </div>;
+  const promptPlaceholder = dialogLayout
+    ? "描述你想生成的场景、人物和画面风格。"
+    : mode==="i2i"
+      ? "描述画面，输入 @ 引用资产、@prompt 常用提示词、@template 选择模板；也可用 @资产.图片名 或 @剧集名.clip001.first / last / ref 自动添加参考图"
+      : "描述画面，输入 @ 引用资产、@prompt 常用提示词，或 @template 选择模板";
+  const pasteHint = dialogLayout
+    ? `输入 @ 引用资产${mode==="i2i"?"、片段画面":""}、提示词或模板。粘贴图片可添加参考图。`
+    : "可直接粘贴图片，自动存入素材库并选为图生图参考图";
+  return <><Suspense fallback={<p role="status">正在加载 3D 姿势编辑器…</p>}>{poseOpen&&<PoseStudio initialModels={poseDraft} onModelsChange={setPoseDraft} projectId={data.project.id} size={size} onClose={()=>setPoseOpen(false)} onUse={media=>{setPoseMedia(items=>[...items,media]);setRefs(ids=>[...ids,media.id]);setPoseOpen(false);Promise.resolve().then(reload).catch(e=>Message.error(`截图已保存，但刷新失败：${String(e)}`));}}/>}</Suspense><div className="creation-split image-creation-split"><div className={`creation-panel image-reference-drop-target${referenceDragOver?" is-drag-over":""}`}
+    onDragEnterCapture={enterReferenceDrag} onDragOverCapture={overReferenceDrag}
+    onDragLeaveCapture={leaveReferenceDrag} onDropCapture={dropReferenceImage}>
+    {referenceDragOver&&<div className="image-reference-drop-feedback" role="status"><ImagePlus size={24}/><span>松开添加为图生图参考图</span></div>}{!dialogLayout&&<div className="generation-panel-heading"><h2>图片生成</h2></div>}
+    {!dialogLayout&&generationOptions}
+    <GenerationModeTabs value={mode} onChange={setMode} disabled={busy}
+      modes={[{value:"t2i",label:"文生图",disabled:!!source},{value:"i2i",label:"图生图"}]}/>
+    <Form layout="vertical" disabled={busy} className="generation-prompt-form">
+      <div className="generation-prompt-field">
+        <PromptInput value={prompt} onChange={setPrompt} roles={data.assets} data={mode==="i2i"?data:undefined}
+          prompts={prompts} templates={templates} placeholder={promptPlaceholder} showLabel={dialogLayout}
+          disabled={busy||optimizing||uploading} onPasteImages={files=>void pasteImages(files)}
+          onOptimize={optimize} optimizing={optimizing}/>
+        <p className="helper" role="status">{uploading?"正在上传粘贴的图片…":pasteHint}</p>
+      </div>
+      {mode==="i2i"&&<Form.Item label="参考图片">
+        <Button className="pose-entry" onClick={()=>setPoseOpen(true)}>3D 参考 · 人物与基础体积</Button>
+        <ReferenceImagePicker media={availableMedia} value={refs} onChange={setRefs} disabled={busy||uploading} onPreview={setAssetPreview}/>
+        {paintSource&&generation.choice?.capabilities.mask&&<MaskPainter key={paintSource.id} source={paintSource} value={mask} onChange={setMask}/>}
+        <div className="reference-strip">{imageRefs.map(r=>r.media&&!refs.includes(r.media.id)
+          ? <button type="button" className="reference-preview-button" key={r.id} title={`放大查看 @${r.name}`}
+              aria-label={`放大查看 @${r.name}`} onClick={()=>setAssetPreview(r.media!)}><img src={imageUrl(r.media)} alt={r.name}/></button>
+          : !r.media?<Tag color="red" key={r.id}>{r.name} 缺少图片</Tag>:null)}</div>
+        {generation.choice&&<p className="helper">当前模型最多支持 {generation.choice.capabilities.max_images || 0} 张参考图{generation.choice.capabilities.mask?"，可绘制蒙版":""}。</p>}
+      </Form.Item>}
     </Form>
-    <GenerationModeTabs value={mode} onChange={setMode} disabled={busy} modes={[{value:"t2i",label:"文生图",disabled:!!source},{value:"i2i",label:"图生图"}]}/><Form layout="vertical" disabled={busy} className="generation-prompt-form"><div className="generation-prompt-field"><PromptInput value={prompt} onChange={setPrompt} roles={data.assets} data={mode==="i2i"?data:undefined} prompts={prompts} templates={templates} placeholder={mode==="i2i"?"描述画面，输入 @ 引用资产、@prompt 常用提示词、@template 选择模板；也可用 @资产.图片名 或 @剧集名.clip001.first / last / ref 自动添加参考图":"描述画面，输入 @ 引用资产、@prompt 常用提示词，或 @template 选择模板"} disabled={busy||optimizing||uploading} onPasteImages={files=>void pasteImages(files)} onOptimize={optimize} optimizing={optimizing}/><p className="helper" role="status">{uploading?"正在上传粘贴的图片…":"可直接粘贴图片，自动存入素材库并选为图生图参考图"}</p></div>{mode==="i2i" && <Form.Item label="参考图片"><Button className="pose-entry" onClick={()=>setPoseOpen(true)}>3D 参考 · 人物与基础体积</Button><ReferenceImagePicker media={availableMedia} value={refs} onChange={setRefs} disabled={busy||uploading} onPreview={setAssetPreview}/>{paintSource&&generation.choice?.capabilities.mask&&<MaskPainter key={paintSource.id} source={paintSource} value={mask} onChange={setMask}/>}<div className="reference-strip">{imageRefs.map(r=>r.media&&!refs.includes(r.media.id)?<button type="button" className="reference-preview-button" key={r.id} title={`放大查看 @${r.name}`} aria-label={`放大查看 @${r.name}`} onClick={()=>setAssetPreview(r.media!)}><img src={imageUrl(r.media)} alt={r.name}/></button>:!r.media?<Tag color="red" key={r.id}>{r.name} 缺少图片</Tag>:null)}</div>{generation.choice&&<p className="helper">当前模型最多支持 {generation.choice.capabilities.max_images || 0} 张参考图{generation.choice.capabilities.mask?"，可绘制蒙版":""}。</p>}</Form.Item>}</Form><div className="generation-submit-row"><Select className="generation-count" aria-label="生成数量" value={count} onChange={setCount} disabled={busy||uploading} options={[1,2,3,4].map(value=>({label:`${value} 张`,value}))}/><Button className="generation-submit" type="primary" long loading={busy} disabled={busy||uploading||optimizing||!generation.choice||!prompt.trim()||(mode==="i2i"&&!refs.length&&!imageRefs.some(ref=>ref.media))} onClick={generate} icon={<ImagePlus size={16}/>}>{busy?`生成中 ${completed} / ${count}`:`生成 ${count} 张图片`}</Button></div></div><div className="creation-panel image-result" aria-busy={busy}>{(!compact||busy||failures.length>0)&&<div className="generation-preview-heading">{!compact&&<h2>生成预览</h2>}<span role="status" className={`generation-state${busy?" is-busy":failures.length?" is-error":succeeded?" is-ready":""}`}>{generationState}</span></div>}<div className="generation-preview-body">{results.some(Boolean)?<div className={`image-results-grid${results.length===1?" single":""}`}>{results.map((result,index)=>result&&<article className="image-result-card" key={`${index}-${result.id}`}><button type="button" className="image-result-preview" aria-label={`预览 ${result.name}`} onClick={()=>setAssetPreview(result)}><img src={imageUrl(result)} alt={result.name}/></button><p>第 {index+1} 张 · {result.name} · 已入库</p><div className="image-result-actions"><Button size="small" disabled={busy} onClick={()=>setAssignResult(result)}>设置用途</Button>{onUse&&<Button type="primary" disabled={busy} onClick={()=>onUse(result)}>使用第 {index+1} 张图片</Button>}</div></article>)}</div>:<ImagePreviewEmpty busy={busy} failed={failures.length>0} compact={compact}/>}<div role="status" aria-live="polite">{busy&&<div className="generation-progress"><progress aria-label="图片生成进度" max={count} value={completed}/><p className="helper">已处理 {completed} / {count} 张 · 成功 {succeeded} 张{failures.length>0?` · 失败 ${failures.length} 张`:""}</p></div>}</div>{failures.length>0&&<div className="image-generation-errors" role="alert">{failures.map(error=><p key={error}>{error}</p>)}</div>}{source&&<><p className="helper">原图 · {source.name}</p><button type="button" className="image-result-preview" onClick={()=>setAssetPreview(source)} aria-label="预览原图"><img src={imageUrl(source)} alt={`原图：${source.name}`} style={{maxHeight:180}}/></button><p className="helper">满意后点击「替换原图」，再保存片段。原图仍保留在素材库。</p></>}</div>{!compact&&<StudioMediaLibrary kind="image" items={imageLibrary.items} projectId={data.project.id} imageDragDisabled={referenceDragDisabled}/>}</div></div>{assignResult&&<AssetAssignmentModal key={assignResult.id} media={assignResult} data={data} reload={reload} onClose={()=>setAssignResult(null)} title="设置生成图片用途" usageLabel="设置为" successMessage="图片用途已更新"/>}<ImagePreviewModal media={assetPreview} onClose={()=>setAssetPreview(null)} footer={<Button onClick={()=>{setAssignResult(assetPreview);setAssetPreview(null);}}>设置用途</Button>}/></>;
+    {dialogLayout?<div className="image-generator-actions">{generationOptions}{submitRow}</div>:submitRow}
+    </div>
+    <div className="creation-panel image-result" aria-busy={busy}>
+      <div className="generation-preview-heading">
+        <h2>生成预览</h2>
+        {(!compact||busy||failures.length>0||succeeded>0)&&<span role="status"
+          className={`generation-state${busy?" is-busy":failures.length?" is-error":succeeded?" is-ready":""}`}>{generationState}</span>}
+      </div>
+      <div className="generation-preview-body">
+        {results.some(Boolean)?<div className={`image-results-grid${results.length===1?" single":""}`}>
+          {results.map((result,index)=>result&&<article className="image-result-card" key={`${index}-${result.id}`}>
+            <button type="button" className="image-result-preview" aria-label={`预览 ${result.name}`} onClick={()=>setAssetPreview(result)}>
+              <img src={imageUrl(result)} alt={result.name}/>
+            </button>
+            <p>第 {index+1} 张 · {result.name} · 已入库</p>
+            <div className="image-result-actions">
+              <Button size="small" disabled={busy} onClick={()=>setAssignResult(result)}>设置用途</Button>
+              {onUse&&<Button type="primary" disabled={busy} onClick={()=>onUse(result)}>使用第 {index+1} 张图片</Button>}
+            </div>
+          </article>)}
+        </div>:<ImagePreviewEmpty busy={busy} failed={failures.length>0} compact={compact}/>}
+        <div role="status" aria-live="polite">{busy&&<div className="generation-progress">
+          <progress aria-label="图片生成进度" max={count} value={completed}/>
+          <p className="helper">已处理 {completed} / {count} 张 · 成功 {succeeded} 张{failures.length>0?` · 失败 ${failures.length} 张`:""}</p>
+        </div>}</div>
+        {failures.length>0&&<div className="image-generation-errors" role="alert">{failures.map(error=><p key={error}>{error}</p>)}</div>}
+        {source&&<>
+          <p className="helper">原图 · {source.name}</p>
+          <button type="button" className="image-result-preview" onClick={()=>setAssetPreview(source)} aria-label="预览原图">
+            <img src={imageUrl(source)} alt={`原图：${source.name}`} style={{maxHeight:180}}/>
+          </button>
+          <p className="helper">满意后点击「替换原图」，再保存片段。原图仍保留在素材库。</p>
+        </>}
+      </div>
+      {!compact&&<StudioMediaLibrary kind="image" items={imageLibrary.items} projectId={data.project.id} imageDragDisabled={referenceDragDisabled}/>}
+    </div>
+  </div>
+  {assignResult&&<AssetAssignmentModal key={assignResult.id} media={assignResult} data={data} reload={reload}
+    onClose={()=>setAssignResult(null)} title="设置生成图片用途" usageLabel="设置为" successMessage="图片用途已更新"/>}
+  <ImagePreviewModal media={assetPreview} onClose={()=>setAssetPreview(null)}
+    footer={<Button onClick={()=>{setAssignResult(assetPreview);setAssetPreview(null);}}>设置用途</Button>}/>
+  </>;
 }
 export function SequencePreview({ units, skippedCount }: { units: PlaybackUnit[]; skippedCount: number }) {
   const [index, setIndex] = useState(0);
